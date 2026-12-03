@@ -33,6 +33,14 @@ Set `WHATSAPP_SEND_FROM` to the rollout start as an ISO UTC date-time. Earlier q
 
 The English utility templates are `rk_booking_confirmation`, `rk_booking_rescheduled`, `rk_booking_cancelled`, and `rk_pickup_ready`. The first three take the booking reference and appointment time. The pickup template takes just the booking reference. Alerts check current opt-in before sending. The staff dashboard can retry a confirmed failure. Ambiguous provider timeouts stay visible as **unknown** to avoid duplicate customer messages.
 
+### Interakt for RK Motors
+
+Connect the existing WhatsApp Business app number through Interakt Coexistence. Create English Utility templates with code names `rk_booking_confirmation` and `rk_pickup_ready`. Use the booking reference and appointment time in the first template and the booking reference in the second.
+
+Put the Developer Settings API key in the Firebase Functions secret `INTERAKT_API_KEY`. In Interakt Developer Settings, register the deployed `interaktWebhook` HTTPS endpoint and use the value of `INTERAKT_WEBHOOK_SECRET` as the webhook signing secret. Enable API delivery updates and incoming messages so the workshop can record delivery and honor STOP replies. Keep the booking and pickup templates approved and the test customer opted in.
+
+Use `WHATSAPP_PROVIDER=interakt` and deploy `sendInteraktWhatsApp` and `reconcileInteraktWhatsApp` with the rollout and test-recipient settings above. This provider sends the two templates for Indian customer mobile numbers.
+
 ## Design diagrams
 
 The editable PlantUML files in [docs/uml](docs/uml) cover customer and staff use cases, the class model, booking and live tracking, and the visit state machine.

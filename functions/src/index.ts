@@ -5,7 +5,7 @@ import { changeEmergency, changeStage, claim, consent, deleteCustomer, issueClai
 import { sendQuote } from "./quotes";
 import { checkout, paymentConfig, paymentWebhook } from "./payments";
 import { retryAlert } from "./whatsapp";
-export { reconcileWhatsApp, sendWhatsApp, whatsappWebhook } from "./whatsapp";
+export { interaktWebhook, reconcileInteraktWhatsApp, reconcileWhatsApp, sendInteraktWhatsApp, sendWhatsApp, whatsappWebhook } from "./whatsapp";
 
 const getOps = new Set(["catalog", "slots", "staff-settings", "staff-slots", "payment-config"]);
 const customerOps = new Set(["book", "cancel", "claim", "consent", "delete-account", "quote-checkout", "quote-payment-status"]);
