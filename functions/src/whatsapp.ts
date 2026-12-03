@@ -14,7 +14,15 @@ const statusRank: Record<string, number> = { sent: 1, failed: 2, delivered: 3, r
 const alertRef = (id: string) => db.doc("notifications/" + id);
 function deliveryRef(id: string) { return db.doc("whatsappDelivery/" + digest(id)); }
 
-async function send(id: string) {
+function deliverySettings() {
+  const start = process.env.WHATSAPP_SEND_FROM ?? "";
+  const sendFrom = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?Z$/.test(start) ? Date.parse(start) : NaN;
+  const testRecipient = process.env.WHATSAPP_TEST_RECIPIENT?.trim();
+  if (!Number.isFinite(sendFrom) || (testRecipient && !/^\+[1-9]\d{7,14}$/.test(testRecipient))) return;
+  return { sendFrom, testRecipient };
+}
+
+async function send(id: string, settings: NonNullable<ReturnType<typeof deliverySettings>>) {
   const sender = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
   if (!sender || !accessToken) return;
@@ -23,7 +31,9 @@ async function send(id: string) {
     const item = await tx.get(ref);
     if (item.get("status") !== "queued") return null;
     const phone = item.get("phone") as string, uid = item.get("customerId") as string;
-    if (!phone || !uid) {
+    if (settings.testRecipient && phone !== settings.testRecipient) return null;
+    const createdAt = item.get("createdAt");
+    if (!phone || !uid || !Number.isSafeInteger(createdAt) || createdAt < settings.sendFrom) {
       tx.update(ref, { status: "skipped", updatedAt: Date.now() });
       return null;
     }
@@ -81,12 +91,17 @@ export async function retryAlert(id: string) {
   return { queued: true };
 }
 export const sendWhatsApp = onDocumentWritten({ document: "notifications/{id}", region, secrets: ["WHATSAPP_ACCESS_TOKEN"] }, async (event) => {
-  if (event.data?.after.get("status") === "queued" && event.data.before.get("status") !== "queued") await send(event.params.id);
+  const settings = deliverySettings();
+  if (settings && event.data?.after.get("status") === "queued" && event.data.before.get("status") !== "queued") {
+    await send(event.params.id, settings);
+  }
 });
 export const reconcileWhatsApp = onSchedule({ schedule: "every 5 minutes", region, secrets: ["WHATSAPP_ACCESS_TOKEN"] }, async () => {
-  if (!process.env.WHATSAPP_PHONE_NUMBER_ID) return;
-  const pending = await db.collection("notifications").where("status", "==", "queued").limit(25).get();
-  await Promise.all(pending.docs.map((item) => send(item.id)));
+  const settings = deliverySettings();
+  if (!process.env.WHATSAPP_PHONE_NUMBER_ID || !settings) return;
+  const queue = db.collection("notifications").where("status", "==", "queued");
+  const pending = await (settings.testRecipient ? queue.where("phone", "==", settings.testRecipient) : queue).limit(25).get();
+  await Promise.all(pending.docs.map((item) => send(item.id, settings)));
   const stalled = await db.collection("notifications").where("status", "==", "sending").limit(25).get();
   for (const candidate of stalled.docs) await db.runTransaction(async (tx) => {
     const item = await tx.get(candidate.ref);

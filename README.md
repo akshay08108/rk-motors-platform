@@ -25,7 +25,11 @@ Run the same Firebase emulators with `emulators:start` for manual testing. Set `
 
 ## WhatsApp setup
 
-Set `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_GRAPH_VERSION` in the Firebase Functions environment. Add `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, and `WHATSAPP_VERIFY_TOKEN` with Firebase Functions secrets. Enable and verify the signed webhook at the deployed `whatsappWebhook` URL. Deploy the worker, reconciliation, and webhook functions after the business number and templates are approved.
+Set `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_GRAPH_VERSION` in the Firebase Functions environment. Store `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, and `WHATSAPP_VERIFY_TOKEN` in Firebase Functions secrets.
+
+Deploy the `whatsappWebhook` function first. In Meta, verify its HTTPS callback with `WHATSAPP_VERIFY_TOKEN` and subscribe the app and WhatsApp Business account to `messages`. Use the sender's Meta Phone Number ID in the environment. Keep the sender paused until the business number and templates are ready.
+
+Set `WHATSAPP_SEND_FROM` to the rollout start as an ISO UTC date-time. Earlier queued events are skipped. Set `WHATSAPP_TEST_RECIPIENT` to a single consenting test customer’s number in international format and deploy `sendWhatsApp` and `reconcileWhatsApp`. After confirming delivery and opt-out, set a new cutoff at the customer launch time, clear `WHATSAPP_TEST_RECIPIENT`, and redeploy both sender functions.
 
 The English utility templates are `rk_booking_confirmation`, `rk_booking_rescheduled`, `rk_booking_cancelled`, and `rk_pickup_ready`. The first three take the booking reference and appointment time. The pickup template takes just the booking reference. Alerts check current opt-in before sending. The staff dashboard can retry a confirmed failure. Ambiguous provider timeouts stay visible as **unknown** to avoid duplicate customer messages.
 
