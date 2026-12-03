@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { deleteApp, initializeApp } from "firebase/app";
+import { connectFirestoreEmulator, disableNetwork, doc, enableNetwork, getFirestore, onSnapshot } from "firebase/firestore";
 
 const project = "demo-rk-motors";
 const authHost = "http://127.0.0.1:9099";
@@ -51,14 +53,31 @@ function expect(result, code = 200) {
   assert.equal(result.status, code, JSON.stringify(result.body));
   return result.body;
 }
+function watchStage(ref, stage) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => finish(new Error("Customer view did not reach " + stage + " within five seconds.")), 5000);
+    const unsubscribe = onSnapshot(ref, { includeMetadataChanges: true }, (snapshot) => {
+      if (!snapshot.metadata.fromCache && snapshot.data()?.stage === stage) finish();
+    }, finish);
+    function finish(error) {
+      clearTimeout(timeout);
+      unsubscribe();
+      if (error) reject(error);
+      else resolve();
+    }
+  });
+}
 
 const ownerEmail = "rk-owner@example.test";
 const techEmail = "rk-tech@example.test";
 await seedStaff(ownerEmail, "owner");
 await seedStaff(techEmail, "technician");
+const customerApp = initializeApp({ projectId: project, apiKey: "demo" });
 const [owner, tech, alice, bob, carol] = await Promise.all([
   google(ownerEmail), google(techEmail), phone("+919000000001"), phone("+919000000002"), phone("+919000000003"),
 ]);
+const customerDb = getFirestore(customerApp);
+connectFirestoreEmulator(customerDb, "127.0.0.1", 8080, { mockUserToken: alice.idToken });
 expect(await call("staff-join", owner, {}));
 expect(await call("staff-join", tech, {}));
 const settings = expect(await call("staff-settings", owner));
@@ -91,8 +110,16 @@ expect(await call("staff-stage", owner, { visitId, stage: "checked-in" }));
 expect(await call("staff-stage", tech, { visitId, stage: "inspection" }), 404);
 expect(await call("staff-details", owner, { visitId, technicianEmail: techEmail, note: "Private service note", pickupAt: firstTime + 5400000 }));
 expect(await call("staff-stage", tech, { visitId, stage: "inspection" }));
-expect(await call("staff-stage", tech, { visitId, stage: "in-progress" }));
-assert.equal((await view(visitId, alice.uid, alice)).stage, "in-progress");
+const liveVisit = doc(customerDb, "customerAccounts", alice.uid, "visits", visitId);
+await watchStage(liveVisit, "inspection");
+await Promise.all([
+  watchStage(liveVisit, "in-progress"),
+  call("staff-stage", tech, { visitId, stage: "in-progress" }).then((result) => expect(result)),
+]);
+await disableNetwork(customerDb);
+expect(await call("staff-stage", tech, { visitId, stage: "quality-check" }));
+await enableNetwork(customerDb);
+await watchStage(liveVisit, "quality-check");
 assert.equal((await view(orders[2].id, alice.uid, alice)).stage, "booked");
 assert.ok(!(await view(visitId, alice.uid, alice)).fields.note);
 
@@ -111,4 +138,5 @@ expect(await call("staff-emergency", owner, { visitId: urgent[0].id, bay: null }
 expect(await walkIn("E1"), 201);
 expect(await call("consent", alice, { optedIn: true }));
 expect(await call("consent", alice, { optedIn: false }));
-console.log("Passed concurrency, valid OTP sessions, owner and technician roles, cross-account privacy, exact per-visit stage, no note exposure, reschedule rollback, cancellation, emergency capacity, and one-time claim.");
+await deleteApp(customerApp);
+console.log("Passed concurrency, valid OTP sessions, owner and technician roles, cross-account privacy, live updates and reconnection, no note exposure, reschedule rollback, cancellation, emergency capacity, and one-time claim.");
