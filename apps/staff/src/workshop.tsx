@@ -38,6 +38,7 @@ export function StaffApp() {
     <Brand /><Shield size={28} className="signin-icon" /><h1>Workshop sign-in</h1>
     <p>{!connected ? "The workshop dashboard will open when the shared backend is enabled." : "Use your invited workshop Google account."}</p>
     {message && <p className="error" role="alert">{message}</p>}
+    {!connected && <a className="button" href="/demo#workshop">Try the workshop demo</a>}
     {connected && (user ? <button className="button" onClick={() => void auth?.signOut()}>Sign out</button>
       : <button className="primary button" disabled={user === undefined} onClick={() => void staffSignIn().catch((error) => setMessage(errorMessage(error)))}>Continue with Google</button>)}
   </section></main>;

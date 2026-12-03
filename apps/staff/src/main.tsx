@@ -1,8 +1,13 @@
 import { createRoot } from "react-dom/client";
 import { lazy, Suspense } from "react";
 const StaffApp = lazy(() => import("./workshop").then(({StaffApp}) => ({default: StaffApp})));
+const BookingDemo = lazy(() => import("./booking-demo"));
 import { PublicSite } from "./public";
 import "./styles.css";
 
 const path = location.pathname.replace(/\/$/, "");
-createRoot(document.getElementById("root")!).render(path === "/workshop" ? <Suspense fallback={<p role="status">Opening the workshop…</p>}><StaffApp /></Suspense> : <PublicSite path={path} />);
+createRoot(document.getElementById("root")!).render(
+  <Suspense fallback={<p role="status">Opening RK Motors…</p>}>
+    {path === "/workshop" ? <StaffApp /> : path === "/demo" ? <BookingDemo /> : <PublicSite path={path} />}
+  </Suspense>,
+);

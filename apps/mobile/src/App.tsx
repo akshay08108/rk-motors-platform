@@ -177,6 +177,7 @@ function Portal() {
   const active = visits.filter((visit) => !isClosed(visit.stage));
   const featured = active.find(({ stage }) => stage !== "booked") ?? [...active].sort((a, b) => (a.startAt ?? Infinity) - (b.startAt ?? Infinity))[0];
   const visit = visits.find(({ id }) => id === visitId);
+  const selectedService = catalog?.services.find(({ id }) => id === serviceId);
   const today = localDay(Date.now());
   const availableDays = Array.from({ length: 7 }, (_, i) => week + i).filter((value) => value < 30).map((value) => plusDays(today, value));
   const showConnection = (screen === "visits" || screen === "visit" || (screen === "home" && featured)) && offline;
@@ -218,7 +219,8 @@ function Portal() {
             {!slots && message && <Button label="Refresh times" onPress={() => { setMessage(""); setRefresh((n) => n + 1); }} />}
             {!!slots?.length && <View style={s.wrap}>{slots.map((time) => <Button key={time.startAt} label={shortTime(time.startAt)} selected={slot?.startAt === time.startAt} small onPress={() => setSlot(time)} />)}</View>}
           </View>}
-          {slot && <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Your details</Text><Text style={s.copy}>{visitWhen(slot.startAt)}</Text>
+          {slot && <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Your details</Text>
+            <View style={s.bookingSummary}><Text style={s.fieldLabel}>{selectedService?.name}</Text><Text style={s.copy}>{visitWhen(slot.startAt)}</Text></View>
             <Field label="Your name" value={vehicle.customerName} maxLength={100} onChangeText={(customerName) => setVehicle({ ...vehicle, customerName })} />
             <Field label="Vehicle model" value={vehicle.vehicle} maxLength={80} onChangeText={(model) => setVehicle({ ...vehicle, vehicle: model })} />
             <Field label="Registration number" value={vehicle.registration} maxLength={20} autoCapitalize="characters" onChangeText={(registration) => setVehicle({ ...vehicle, registration })} />
@@ -248,7 +250,7 @@ function Portal() {
       {screen === "visit" && (visit ? <>
         <View style={s.card}><Title title={visit.vehicle} text={visit.registration + " · " + visit.reference} />
           <Text style={s.stage} accessibilityLiveRegion="polite">{stageLabel[visit.stage]}</Text>
-          {visit.pickupAt && visit.stage !== "collected" && <Text style={s.copy}>Estimated pickup {visitWhen(visit.pickupAt)}</Text>}
+          {visit.stage !== "booked" && !isClosed(visit.stage) && <Text style={s.copy}>{visit.pickupAt ? "Estimated pickup " + visitWhen(visit.pickupAt) : "Pickup estimate pending"}</Text>}
           {visit.startAt && <Text style={s.copy}>Appointment {visitWhen(visit.startAt)}</Text>}
           <Text style={s.small}>Last updated {visitWhen(visit.updatedAt)}</Text>
         </View>
@@ -257,7 +259,12 @@ function Portal() {
         </View>
         {customerCanCancel(visit) && <Button label="Cancel appointment" disabled={busy} onPress={() => cancel(visit)} />}
         {visit.stage === "booked" && <ReceptionLink />}
-      </> : <View style={s.card}><ActivityIndicator accessibilityLabel="Opening visit" color={color.green} /><Text style={s.copy}>Opening your visit…</Text></View>)}
+      </> : <View style={s.card}>
+        {reading ? <ActivityIndicator accessibilityLabel="Opening visit" color={color.green} /> : <>
+          <Text style={s.copy}>{offline ? "This visit isn’t available offline yet." : "This visit isn’t available yet. You can look for it in My Visits."}</Text>
+          <Button label="Open My Visits" onPress={() => open("visits")} />
+        </>}
+      </View>)}
       {screen === "claim" && <ClaimForm busy={busy} onSubmit={(claimCode) => void perform(async () => {
         const result = await api<{ id: string }>("claim", { code: claimCode }, undefined, true); showVisit(result.id);
       })} />}
@@ -303,7 +310,9 @@ function Title({ title, text }: { title: string; text?: string }) {
 function VisitCard({ item, onPress }: { item: VisitView; onPress: () => void }) {
   return <Pressable accessibilityRole="button" onPress={onPress} style={s.visitCard}>
     <Text style={s.heading}>{item.vehicle}</Text><Text style={s.stage}>{stageLabel[item.stage]}</Text>
-    {item.startAt && <Text style={s.copy}>{visitWhen(item.startAt)}</Text>}<Text style={s.small}>{item.reference}</Text>
+    {item.stage === "booked" && item.startAt && <Text style={s.copy}>Appointment {visitWhen(item.startAt)}</Text>}
+    {item.stage !== "booked" && !isClosed(item.stage) && <Text style={s.copy}>{item.pickupAt ? "Estimated pickup " + visitWhen(item.pickupAt) : "Pickup estimate pending"}</Text>}
+    <Text style={s.small}>{item.reference}</Text>
   </Pressable>;
 }
 function Field({ label, ...props }: TextInputProps & { label: string }) {
@@ -325,6 +334,7 @@ const s = StyleSheet.create({
   body: { gap: 14, padding: 16, paddingBottom: 34, width: "100%", maxWidth: 650, alignSelf: "center" }, hero: { gap: 14, borderRadius: 22, backgroundColor: "#183F2C", padding: 20 }, heroTitle: { color: color.white, fontWeight: "800", fontSize: 38, letterSpacing: -1.4 }, heroBody: { color: "#D7EBDA", fontSize: 16 },
   card: { padding: 15, borderRadius: 16, backgroundColor: color.white, borderColor: color.border, borderWidth: 1, gap: 10 }, title: { gap: 5 }, titleText: { fontWeight: "800", fontSize: 29, color: color.dark, letterSpacing: -1 }, heading: { fontSize: 20, fontWeight: "800", color: color.dark }, copy: { fontSize: 16, color: color.muted }, small: { fontSize: 13, color: color.muted }, bodyText: { fontSize: 16, color: color.dark }, stage: { fontSize: 17, fontWeight: "700", color: color.green },
   field: { gap: 4 }, fieldLabel: { fontSize: 15, fontWeight: "700", color: color.dark }, input: { backgroundColor: color.white, borderWidth: 1, borderColor: "#9CB8A3", borderRadius: 9, minHeight: 50, paddingVertical: 10, paddingHorizontal: 10, color: color.dark, fontSize: 17 },
+  bookingSummary: { backgroundColor: color.soft, padding: 12, borderRadius: 9, gap: 3 },
   button: { minHeight: 48, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 8, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: color.border, backgroundColor: color.white }, buttonSmall: { minHeight: 46, paddingHorizontal: 9 }, buttonText: { color: color.dark, fontWeight: "700", fontSize: 15, textAlign: "center" }, primary: { backgroundColor: color.green, borderColor: color.green }, primaryText: { color: color.white }, selected: { backgroundColor: color.soft, borderColor: color.green }, disabled: { opacity: .48 }, pressed: { opacity: .72 },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }, wrap: { flexDirection: "row", flexWrap: "wrap", gap: 7 }, navigation: { flexDirection: "row", justifyContent: "center", padding: 9, gap: 10, borderTopColor: color.border, borderTopWidth: 1, backgroundColor: color.white },
   visitCard: { padding: 13, gap: 4, borderColor: color.border, borderWidth: 1, backgroundColor: color.white, borderRadius: 12 }, timeline: { gap: 3, paddingBottom: 6, borderBottomWidth: 1, borderColor: color.border }, notice: { backgroundColor: "#FFF1D9", color: "#6A4218", padding: 10, borderRadius: 9, fontSize: 15 },

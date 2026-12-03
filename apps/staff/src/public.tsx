@@ -19,13 +19,14 @@ export function PublicSite({ path }: { path: string }) {
       </section> : <>
         <section className="public-hero">
           <div className="public-copy">
-            <p className="eyebrow">RK Motors Service</p><h1>Book. Track.<br /><em>Drive on.</em></h1>
-            <p>Choose a service time in the app and follow your car from check-in to pickup.</p>
+            <p className="eyebrow">RK Motors Service</p><h1>Book your service.<br /><em>Follow your visit.</em></h1>
+            <p>Choose an available time and see where your car is from check-in through pickup.</p>
             <div className="store-actions">
+              <a className={android || apple ? "button light" : "primary button"} href="/demo">Try the booking demo <ArrowRight size={17} /></a>
               {android && <a className="primary button" href={android}><Smartphone size={19} /> Google Play</a>}
               {apple && <a className="button light" href={apple}>App Store <ArrowRight size={18} /></a>}
-              {!android && !apple && <p className="availability-note">Android and iPhone downloads are coming soon.</p>}
             </div>
+            {!android && !apple && <p className="availability-note">Android and iPhone apps are coming soon.</p>}
           </div>
           <img src="/workshop.webp" alt="Vehicle in a workshop service bay" width="1536" height="1024" />
         </section>
