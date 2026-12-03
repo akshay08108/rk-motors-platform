@@ -1,9 +1,9 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { dayMs, localDay, midnight, minute, validClock } from "../../shared/calendar";
-import { emergencyBays, initialSettings, isClosed, nextStages, regularBays, stages,
-  type Bay, type EmergencyBay, type Reservation, type Settings, type Stage, type StaffAccess, type StaffRole, type Visit } from "../../shared/domain";
+import { collectionMethods, emergencyBays, initialSettings, isClosed, nextStages, regularBays, stages,
+  type Bay, type CollectionRecord, type EmergencyBay, type Reservation, type Settings, type Stage, type StaffAccess, type StaffRole, type Visit } from "../../shared/domain";
 import {
-  accessRef, auth, cleanVehicle, configRef, contactRef, dayRef, db, digest, emailAddress, emergencyRef, fail, key, makeReference, nowSettings,
+  accessRef, auth, canWorkOnVisit, cleanVehicle, configRef, contactRef, dayRef, db, digest, emailAddress, emergencyRef, fail, key, makeReference, nowSettings,
   phoneActor, phoneNumber, profileRef, record, requireAccount, saveVisit, staffDesk, str, timestamp, visitRef, type Actor,
 } from "./storage";
 
@@ -117,6 +117,25 @@ export async function walkIn(input: Record<string, unknown>) {
     return { id, reference };
   });
 }
+function collectionPayment(visit: Visit, input: Record<string, unknown>, member: StaffAccess, collectedAt: number): CollectionRecord {
+  const invoice = input.invoice ? str(input.invoice, "invoice number", 80) : "";
+  if (visit.quote?.paidAt) {
+    return { method: "upi-online", paidPaise: visit.quote.totalPaise, outstandingPaise: 0, invoice, collectedAt, collectedBy: member.email };
+  }
+  const method = collectionMethods.find((option) => option === input.paymentMethod);
+  if (!method) return fail(422, "Record a payment method or outstanding balance before collection.");
+  const total = visit.quote?.totalPaise ?? input.totalPaise;
+  if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 || total > 100_000_000
+    || (total === 0) !== (method === "no-charge")) return fail(422, "Enter a valid collection amount.");
+  if (visit.onlineCheckoutStarted && method !== "outstanding") {
+    return fail(409, "Online checkout has started. Confirm the online payment or record the balance as outstanding.");
+  }
+  return {
+    method, paidPaise: method === "outstanding" ? 0 : total, outstandingPaise: method === "outstanding" ? total : 0,
+    invoice, collectedAt, collectedBy: member.email,
+  };
+}
+
 export async function changeStage(id: string, input: Record<string, unknown>, actor: StaffAccess & { uid: string }) {
   if (!isStage(input.stage)) return fail(422, "Choose a valid job stage.");
   const stage = input.stage, event = randomUUID(), now = Date.now();
@@ -125,12 +144,18 @@ export async function changeStage(id: string, input: Record<string, unknown>, ac
   return db.runTransaction(async (tx) => {
     const [snapshot, board] = await tx.getAll(visitRef(id), emergencyRef);
     const visit = record<Visit>(snapshot);
-    if (!visit || (actor.role === "technician" && visit.technicianUid !== actor.uid && visit.technicianEmail !== actor.email)) {
+    if (!visit || !canWorkOnVisit(visit, actor)) {
       return fail(404, "Job not found.");
     }
     if (visit.stage === stage) return { id, stage };
     if (!nextStages[visit.stage].includes(stage)) return fail(409, "This job has changed. Refresh and select the next available stage.");
     const updated: Visit = { ...visit, stage, updatedAt: now, timeline: [...visit.timeline, { stage, at: now }] };
+    if (stage === "collected") {
+      updated.collection = collectionPayment(visit, input, actor, now);
+      if (visit.quote && !visit.quote.paidAt && updated.collection.paidPaise > 0) {
+        updated.quote = { ...visit.quote, paidAt: now };
+      }
+    }
     if (stage === "collected" && visit.emergencyBay) {
       const occupancy = activeEmergency(board.get("occupancy"));
       if (occupancy[visit.emergencyBay] === id) delete occupancy[visit.emergencyBay];

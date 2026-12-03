@@ -3,5 +3,5 @@
   "installCommand": "npm ci --workspace @rk/staff --include-workspace-root",
   "buildCommand": "npm run build -w @rk/staff",
   "outputDirectory": "apps/staff/dist",
-  "rewrites": [{ "source": "/workshop", "destination": "/index.html" }, { "source": "/service", "destination": "/index.html" }, { "source": "/demo", "destination": "/index.html" }, { "source": "/privacy", "destination": "/index.html" }, { "source": "/delete-account", "destination": "/index.html" }]
+  "rewrites": [{ "source": "/workshop", "destination": "/index.html" }, { "source": "/service", "destination": "/index.html" }, { "source": "/service/account", "destination": "/index.html" }, { "source": "/demo", "destination": "/index.html" }, { "source": "/privacy", "destination": "/index.html" }, { "source": "/delete-account", "destination": "/index.html" }]
 }

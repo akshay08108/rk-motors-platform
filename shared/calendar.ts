@@ -15,10 +15,13 @@ export const validClock = (value: unknown): value is string => typeof value === 
 export function inBookingWindow(date: string, now: number) {
   return Number.isFinite(midnight(date)) && date >= localDay(now) && date < plusDays(localDay(now), 30);
 }
-export function chooseRegularBay(service: Service, settings: Settings, reservations: Reservation[], slot: BookingSlot, excludeVisit?: string): RegularBay | undefined {
-  return regularBays.find((bayId) => service.bayIds.includes(bayId) && !settings.disabledBays.includes(bayId)
+export function availableRegularBays(service: Service, settings: Settings, reservations: Reservation[], slot: BookingSlot, excludeVisit?: string): RegularBay[] {
+  return regularBays.filter((bayId) => service.bayIds.includes(bayId) && !settings.disabledBays.includes(bayId)
     && !reservations.some((item) => item.visitId !== excludeVisit && item.bayId === bayId
       && item.startAt < slot.endAt && item.endAt > slot.startAt));
+}
+export function chooseRegularBay(...args: Parameters<typeof availableRegularBays>) {
+  return availableRegularBays(...args)[0];
 }
 export function availability(date: string, service: Service, settings: Settings, reservations: Reservation[], now: number, staff = false): BookingSlot[] {
   const start = midnight(date);
@@ -38,6 +41,7 @@ export function customerCanCancel(visit: Pick<VisitView, "stage" | "startAt">, n
   return visit.stage === "booked" && visit.startAt !== null && visit.startAt - now >= dayMs;
 }
 export const shortTime = (ms: number) => new Intl.DateTimeFormat("en-IN", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(ms);
+export const timeRange = (start: number, end: number) => shortTime(start) + "–" + shortTime(end);
 export const longDate = (ms: number) => new Intl.DateTimeFormat("en-IN", { timeZone: zone, weekday: "short", month: "short", day: "numeric" }).format(ms);
 export const visitWhen = (ms: number) => longDate(ms) + " · " + shortTime(ms) + " IST";
 export function localDateInput(ms: number) {

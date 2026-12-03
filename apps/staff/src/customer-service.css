@@ -52,3 +52,5 @@
   .service-hero nav button {padding-inline:.4rem;font-size:.88rem}
   .service-hero nav button svg {width:16px;flex-shrink:0}
 }
+.service-quote { margin-block: 1.25rem; padding: 1rem; border: 1px solid #d7e5de; border-radius: 12px; }
+.service-quote h4 { margin-top: 0; }

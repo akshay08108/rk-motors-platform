@@ -35,14 +35,33 @@ export const initialSettings: Settings = {
 };
 export type Reservation = { visitId: string; bayId: RegularBay; startAt: number; endAt: number };
 export type BookingSlot = { startAt: number; endAt: number };
+export const latePickupPhone = { label: "99494 15312", uri: "tel:+919949415312" };
+export const collectionMethods = ["cash", "card", "upi", "outstanding", "no-charge"] as const;
+export type CollectionMethod = typeof collectionMethods[number] | "upi-online";
+export const collectionMethodLabels: Record<CollectionMethod, string> = {
+  cash: "Cash", card: "Card", upi: "UPI at workshop", outstanding: "Outstanding",
+  "no-charge": "No charge", "upi-online": "Paid online",
+};
+export type CollectionRecord = {
+  method: CollectionMethod; paidPaise: number; outstandingPaise: number; invoice: string;
+  collectedAt: number; collectedBy: string;
+};
+export type QuoteLine = { description: string; quantity: number; unitPaise: number };
+export type ServiceQuote = {
+  id: string; items: QuoteLine[]; totalPaise: number; sentAt: number; paidAt: number | null;
+};
+export const quoteStages: readonly Stage[] = ["quality-check", "ready"];
+export const rupees = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);
 export type VisitView = {
   id: string; reference: string; vehicle: string; registration: string; serviceName: string; stage: Stage;
   startAt: number | null; pickupAt: number | null; createdAt: number; updatedAt: number;
   timeline: { stage: Stage; at: number }[];
+  quote?: ServiceQuote;
 };
 export type Visit = VisitView & {
   customerId: string | null; customerName: string; phone: string; serviceId: string;
   durationMinutes: number; regularBay: RegularBay | null; emergencyBay: EmergencyBay | null;
+  collection?: CollectionRecord; onlineCheckoutStarted?: boolean;
   technicianUid: string | null; technicianEmail?: string | null; note: string; source: "app" | "staff" | "walk-in";
 };
 export type AlertType = "confirmed" | "rescheduled" | "cancelled" | "ready";

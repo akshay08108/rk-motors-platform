@@ -1,21 +1,23 @@
-import { Bell, CalendarDays, CarFront, ChevronRight, ClipboardList, DoorOpen, LayoutDashboard, Menu, Plus, Settings2, Shield, Users, Wrench, X } from "lucide-react";
+import { Bell, CalendarDays, CarFront, ChevronRight, ClipboardList, DoorOpen, IndianRupee, LayoutDashboard, Menu, Plus, Settings2, Shield, Users, Wrench, X } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { collection, doc, onSnapshot, or, query, where, type Query } from "firebase/firestore";
 import { errorMessage } from "../../../shared/client";
-import { localDateInput, localDay, parseLocalDateInput, shortTime, visitWhen } from "../../../shared/calendar";
+import { localDateInput, localDay, longDate, minute, parseLocalDateInput, plusDays, timeRange, visitWhen } from "../../../shared/calendar";
 import {
-  emergencyBays, initialSettings, isClosed, nextStages, regularBays, stageLabel,
-  type AlertView, type Bay, type EmergencyBay, type Settings, type StaffAccess, type Visit,
+  collectionMethodLabels, emergencyBays, initialSettings, isClosed, nextStages, quoteStages, regularBays, rupees, stageLabel,
+  type AlertView, type Bay, type BookingSlot, type EmergencyBay, type RegularBay, type Settings, type StaffAccess, type Visit,
 } from "../../../shared/domain";
 import { auth, connected, firestore, send, staffSignIn } from "./firebase";
 import { Brand } from "./public";
+import { QuoteEditor, QuoteSummary } from "./quote";
+import { CollectVehicle } from "./collection-payment";
 
 type Member = StaffAccess & { uid: string };
-type Screen = "Overview" | "Calendar" | "Vehicle jobs" | "WhatsApp" | "Settings" | "Staff";
+type Screen = "Overview" | "Calendar" | "Vehicle jobs" | "Payments" | "WhatsApp" | "Settings" | "Staff";
 const links = [
   { label: "Overview", icon: LayoutDashboard }, { label: "Calendar", icon: CalendarDays },
-  { label: "Vehicle jobs", icon: ClipboardList }, { label: "WhatsApp", icon: Bell },
+  { label: "Vehicle jobs", icon: ClipboardList }, { label: "Payments", icon: IndianRupee }, { label: "WhatsApp", icon: Bell },
   { label: "Settings", icon: Settings2 }, { label: "Staff", icon: Users },
 ] as const;
 
@@ -90,6 +92,8 @@ function Dashboard({ user, member }: { user: User; member: Member }) {
     && [visit.vehicle, visit.reference, visit.registration, visit.customerName].some((value) => value.toLowerCase().includes(search.toLowerCase().trim())))
     .sort((a, b) => b.updatedAt - a.updatedAt);
   const dayVisits = visitList.filter(({ startAt, stage }) => startAt !== null && localDay(startAt) === date && stage !== "cancelled");
+  const collectedPayments = visitList.filter((visit) => visit.stage === "collected" && visit.collection)
+    .sort((a, b) => b.collection!.collectedAt - a.collection!.collectedAt);
   const bayJobs = Object.keys(occupancy).length;
   const go = (value: Screen) => { setScreen(value); setMenu(false); setError(""); };
 
@@ -137,12 +141,22 @@ function Dashboard({ user, member }: { user: User; member: Member }) {
             {settings.disabledBays.includes(bay) && <span className="stage-chip">Offline</span>}
             {!dayVisits.some((visit) => visit.regularBay === bay) && <p>No reservations</p>}
             {dayVisits.filter((visit) => visit.regularBay === bay).sort((a,b) => a.startAt! - b.startAt!).map((visit) =>
-              <button key={visit.id} onClick={() => select(visit.id)}><span>{shortTime(visit.startAt!)}</span>{visit.vehicle}</button>)}
+              <button key={visit.id} onClick={() => select(visit.id)}><span>{timeRange(visit.startAt!, visit.startAt! + visit.durationMinutes * minute)}</span>{visit.vehicle}</button>)}
           </article>)}</div>
         </Panel><Panel title="Emergency bays"><div className="bay-grid emergency-grid">{emergencyBays.map((bay) => <article key={bay}>
           <strong>Bay {bay}</strong>{occupancy[bay] ? <button onClick={() => select(occupancy[bay]!)}>{visitList.find((visit) => visit.id === occupancy[bay])?.vehicle ?? "Occupied"}</button>
             : <p>{settings.disabledBays.includes(bay) ? "Offline" : "Available for urgent jobs"}</p>}
         </article>)}</div></Panel></>}
+        {screen === "Payments" && desk && <Panel title="Collected vehicles">
+          {collectedPayments.length ? collectedPayments.map((visit) => {
+            const payment = visit.collection!;
+            return <button key={visit.id} type="button" className="visit-row" onClick={() => select(visit.id)}>
+              <span><strong>{visit.vehicle} · {visit.reference}</strong><small>{visit.registration} · {visitWhen(payment.collectedAt)}</small></span>
+              <span className="payment-amount"><strong>{rupees(payment.paidPaise)} paid</strong><small>{payment.outstandingPaise ? rupees(payment.outstandingPaise) + " outstanding" : collectionMethodLabels[payment.method]}</small></span>
+              <ChevronRight size={16} />
+            </button>;
+          }) : <p>Payment records appear here after a vehicle is marked collected.</p>}
+        </Panel>}
         {screen === "Settings" && manager && <SettingsPanel key={JSON.stringify(settings)} initial={settings} user={user} />}
         {screen === "Staff" && manager && <StaffPanel list={staff} user={user} />}
         {screen === "WhatsApp" && <Panel title="Delivery status">
@@ -206,13 +220,13 @@ function VisitDialog({ visit, desk, user, staff, occupancy, close, openStaff }: 
   const canSaveAssignment = !action.busy && technicianChoice !== currentAssignment
     && (!technicianChoice || technicians.some((person) => person.email === technicianChoice));
   useEffect(() => { setAssignmentChoice(null); }, [currentAssignment]);
-  const next = nextStages[visit.stage].filter((stage) => stage !== "cancelled" && (desk || !["checked-in", "collected"].includes(stage)));
+  const next = nextStages[visit.stage].filter((stage) => !["cancelled", "collected"].includes(stage) && (desk || stage !== "checked-in"));
   const operate = <T,>(op: string, body: object, confirmed?: string) => action.go(
     () => send<T>(user, op, { visitId: visit.id, ...body }), confirmed,
   );
   return <Dialog title={visit.vehicle + " · " + visit.reference} close={close}>
     <div className="visit-summary"><span className="stage-chip">{stageLabel[visit.stage]}</span><p>{visit.registration} · {visit.serviceName}</p>
-      {visit.startAt && <p>Appointment {visitWhen(visit.startAt)}</p>}{visit.pickupAt && <p>Estimated pickup {visitWhen(visit.pickupAt)}</p>}</div>
+      {visit.startAt && <p>Appointment {longDate(visit.startAt)} · {timeRange(visit.startAt, visit.startAt + visit.durationMinutes * minute)} IST{visit.regularBay && " · Bay " + visit.regularBay}</p>}{visit.pickupAt && <p>Estimated pickup {visitWhen(visit.pickupAt)}</p>}</div>
     {action.feedback}
     {desk && !isClosed(visit.stage) && <section><h3>Assignment</h3>
       {!!(technicians.length || currentAssignment) && <form className="form compact" onSubmit={(event) => {
@@ -233,6 +247,18 @@ function VisitDialog({ visit, desk, user, staff, occupancy, close, openStaff }: 
     </section>}
     {!!next.length && <section><h3>Update stage</h3><div className="actions">{next.map((stage) => <button className="button primary" disabled={action.busy} key={stage}
       onClick={() => void operate("staff-stage", { stage }, "Stage saved.")}>{stage === "checked-in" ? "Check in vehicle" : "Mark " + stageLabel[stage].toLowerCase()}</button>)}</div></section>}
+    {desk && visit.stage === "ready" && <section><h3>Vehicle collection</h3>
+      <CollectVehicle visit={visit} busy={action.busy} save={(details) => void operate("staff-stage", details, "Vehicle collected and payment recorded.")} />
+    </section>}
+    {desk && visit.collection && <section><h3>Collection record</h3>
+      <p>{visitWhen(visit.collection.collectedAt)} · {collectionMethodLabels[visit.collection.method]}</p>
+      <p>{rupees(visit.collection.paidPaise)} paid · {rupees(visit.collection.outstandingPaise)} outstanding</p>
+      {visit.collection.invoice && <p>External invoice {visit.collection.invoice}</p>}
+    </section>}
+    {(visit.quote || quoteStages.includes(visit.stage)) && <section><h3>Final quote</h3>
+      {visit.quote ? <><QuoteSummary quote={visit.quote} />{!visit.customerId && <p>The customer can see this quote after adding the visit to their account.</p>}</>
+        : <QuoteEditor busy={action.busy} send={(items) => operate("staff-send-quote", { items }, "Final quote saved.")} />}
+    </section>}
     {desk && visit.stage === "booked" && <section><h3>Manage appointment</h3><div className="actions">
       <button className="button" disabled={action.busy} onClick={() => setReschedule(!reschedule)}>Reschedule</button>
       <button className="button" disabled={action.busy} onClick={() => setCancel(!cancel)}>Cancel appointment</button>
@@ -261,24 +287,61 @@ function VisitDialog({ visit, desk, user, staff, occupancy, close, openStaff }: 
   </Dialog>;
 }
 
+type StaffBookingReceipt = { id: string; reference: string; bayId: RegularBay; startAt: number; endAt: number };
+type StaffSlot = BookingSlot & { nextBay: RegularBay; remainingBays: number };
+
 function NewVisitDialog({ mode, settings, occupancy, user, close }: { mode: "book" | "walk-in"; settings: Settings; occupancy: Partial<Record<EmergencyBay, string>>; user: User; close: () => void }) {
   const action = useAction();
   const [requestId] = useState(() => crypto.randomUUID());
+  const [date, setDate] = useState(() => localDay(Date.now()));
+  const [serviceId, setServiceId] = useState(() => settings.services.find(({ enabled }) => enabled)?.id ?? "");
+  const [slots, setSlots] = useState<StaffSlot[]>();
+  const [start, setStart] = useState("");
+  const [slotError, setSlotError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [receipt, setReceipt] = useState<StaffBookingReceipt>();
+  const today = localDay(Date.now());
+  const chosen = slots?.find((slot) => String(slot.startAt) === start);
+  useEffect(() => {
+    if (mode !== "book" || receipt || !date || !serviceId) return;
+    let active = true;
+    void send<{ slots: StaffSlot[] }>(user, "staff-slots", undefined, { service: serviceId, date })
+      .then((result) => { if (active) setSlots(result.slots); },
+        (error) => { if (active) setSlotError(errorMessage(error)); });
+    return () => { active = false; };
+  }, [mode, receipt, user, date, serviceId, reload]);
+  function reloadSlots() { setSlots(undefined); setStart(""); setSlotError(""); setReload((value) => value + 1); }
+
   return <Dialog title={mode === "book" ? "New appointment" : "Check in a walk-in"} close={close}>
+    {receipt ? <><p className="notice" role="status">Appointment {receipt.reference} confirmed.</p>
+      <p>Bay {receipt.bayId} · {timeRange(receipt.startAt, receipt.endAt)} IST</p>
+      <button type="button" className="button primary" onClick={close}>Done</button></> : <>
     {action.feedback}<form className="form" onSubmit={async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       const data = Object.fromEntries(new FormData(event.currentTarget));
-      const input = mode === "book" ? { ...data, requestId, startAt: parseLocalDateInput(String(data.startAt)) } : data;
-      if (await action.go(() => send(user, mode === "book" ? "staff-book" : "staff-walk-in", input))) close();
+      if (mode === "book") {
+        if (!chosen) return;
+        const result = await action.go(() => send<StaffBookingReceipt>(user, "staff-book", { ...data, requestId, startAt: chosen.startAt }));
+        if (result) setReceipt(result);
+        else reloadSlots();
+      } else if (await action.go(() => send(user, "staff-walk-in", data))) close();
     }}>
       <div className="form-row"><label>Customer name<input name="customerName" required maxLength={100} /></label><label>Mobile<input name="phone" type="tel" required /></label></div>
       <div className="form-row"><label>Vehicle model<input name="vehicle" required maxLength={80} /></label><label>Registration<input name="registration" required maxLength={20} /></label></div>
-      <label>Service<select name="serviceId" required>{settings.services.filter(({ enabled }) => enabled).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
-      {mode === "book" ? <label>Hourly start (IST)<input name="startAt" type="datetime-local" required step={3600} /></label>
+      <label>Service<select name="serviceId" required value={serviceId} onChange={(event) => { setServiceId(event.target.value); reloadSlots(); }}>{settings.services.filter(({ enabled }) => enabled).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+      {mode === "book" ? <>
+        <label>Appointment date<input type="date" min={today} max={plusDays(today, 29)} required value={date}
+          onChange={(event) => { setDate(event.target.value); reloadSlots(); }} /></label>
+        {slotError ? <p role="alert">{slotError} <button type="button" className="button" onClick={reloadSlots}>Refresh times</button></p>
+          : <label>Available times (IST)<select required value={start} disabled={!slots?.length} onChange={(event) => setStart(event.target.value)}>
+            <option value="">{!date || !serviceId ? "Choose a date and service" : !slots ? "Checking times…" : slots.length ? "Choose a time" : "No times available"}</option>
+            {slots?.map((slot) => <option key={slot.startAt} value={slot.startAt}>{timeRange(slot.startAt, slot.endAt)} · Next bay {slot.nextBay} · {slot.remainingBays} free</option>)}
+          </select></label>}
+      </>
         : <><label>Regular bay<select name="regularBay"><option value="">Unassigned</option>{regularBays.filter((bay) => !settings.disabledBays.includes(bay)).map((bay) => <option key={bay}>{bay}</option>)}</select></label><label>Urgent job bay<select name="emergencyBay"><option value="">No emergency bay assigned</option>
           {emergencyBays.filter((bay) => !occupancy[bay] && !settings.disabledBays.includes(bay)).map((bay) => <option key={bay}>{bay}</option>)}</select></label></>}
-      <button type="submit" className="button primary" disabled={action.busy}>{mode === "book" ? "Create appointment" : "Check in vehicle"}</button>
-    </form>
+      <button type="submit" className="button primary" disabled={action.busy || (mode === "book" && !chosen)}>{mode === "book" ? "Create appointment" : "Check in vehicle"}</button>
+    </form></>}
   </Dialog>;
 }
 

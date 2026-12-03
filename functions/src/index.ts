@@ -2,11 +2,13 @@ import { onRequest } from "firebase-functions/v2/https";
 import { configRef, fail, identity, key, nowSettings, Problem, staff, staffDesk, staffOwner } from "./storage";
 import { book, cancel, catalog, reschedule, slots } from "./schedule";
 import { changeEmergency, changeStage, claim, consent, deleteCustomer, issueClaim, jobDetails, joinStaff, updateAccess, updateSettings, walkIn } from "./workshop";
+import { sendQuote } from "./quotes";
+import { checkout, paymentConfig, paymentWebhook } from "./payments";
 import { retryAlert } from "./whatsapp";
 export { reconcileWhatsApp, sendWhatsApp, whatsappWebhook } from "./whatsapp";
 
-const getOps = new Set(["catalog", "slots", "staff-settings", "staff-slots"]);
-const customerOps = new Set(["book", "cancel", "claim", "consent", "delete-account"]);
+const getOps = new Set(["catalog", "slots", "staff-settings", "staff-slots", "payment-config"]);
+const customerOps = new Set(["book", "cancel", "claim", "consent", "delete-account", "quote-checkout", "quote-payment-status"]);
 export const workshopApi = onRequest({ region: "asia-south1", cors: true }, async (request, response) => {
   response.set("Cache-Control", "private, no-store");
   try {
@@ -20,6 +22,11 @@ export const workshopApi = onRequest({ region: "asia-south1", cors: true }, asyn
     const service = () => request.query.service as string;
     if (op === "catalog") { response.json(await catalog()); return; }
     if (op === "slots") { response.json(await slots(service(), date())); return; }
+    if (op === "payment-config") { response.json(await paymentConfig()); return; }
+    if (op === "razorpay-webhook") {
+      await paymentWebhook(request.rawBody, request.get("X-Razorpay-Signature") ?? "", body);
+      response.status(204).end(); return;
+    }
     const actor = await identity(request.get("Authorization") ?? "");
     if (customerOps.has(op)) {
       switch (op) {
@@ -27,12 +34,15 @@ export const workshopApi = onRequest({ region: "asia-south1", cors: true }, asyn
         case "cancel": response.json(await cancel(actor, key(body.visitId), false, body.confirmed === true)); return;
         case "claim": response.json(await claim(actor, body.code)); return;
         case "consent": response.json(await consent(actor, body.optedIn)); return;
+        case "quote-checkout":
+        case "quote-payment-status": response.json(await checkout(actor, key(body.visitId), key(body.quoteId), op === "quote-checkout")); return;
         case "delete-account": response.json(await deleteCustomer(actor, body.confirmed === true)); return;
       }
     }
     const member = await staff(actor);
     if (op === "staff-join") { response.json(await joinStaff(actor, member)); return; }
     if (op === "staff-stage") { response.json(await changeStage(key(body.visitId), body, member)); return; }
+    if (op === "staff-send-quote") { response.json(await sendQuote(key(body.visitId), body.items, member)); return; }
     staffDesk(member);
     switch (op) {
       case "staff-slots": response.json(await slots(service(), date(), true)); return;

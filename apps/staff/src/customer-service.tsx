@@ -2,11 +2,12 @@ import { onAuthStateChanged, RecaptchaVerifier, signInWithPhoneNumber, type Conf
 import { collection, onSnapshot } from "firebase/firestore";
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, Clock3, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { customerCanCancel, localDay, plusDays, shortTime, visitWhen } from "../../../shared/calendar";
-import { cancellationNotice, isClosed, stageLabel, type BookingSlot, type Service, type VisitView } from "../../../shared/domain";
+import { customerCanCancel, localDay, longDate, plusDays, shortTime, timeRange, visitWhen } from "../../../shared/calendar";
+import { cancellationNotice, isClosed, latePickupPhone, stageLabel, type BookingSlot, type Service, type VisitView } from "../../../shared/domain";
 import { ApiError, errorMessage } from "../../../shared/client";
 import { connected, customerFirebase, emulator, publicServiceRequest, send } from "./firebase";
 import { Brand } from "./public";
+import { QuoteSummary } from "./quote";
 import "./customer-service.css";
 
 type Catalog = { open: boolean; services: Pick<Service, "id" | "name" | "durationMinutes">[] };
@@ -15,6 +16,9 @@ type Screen = "book" | "visits" | "verify";
 type VisitState = { uid: string; rows: VisitView[]; status: "loading" | "live" | "cached" | "error" };
 const emptyVehicle = { customerName: "", vehicle: "", registration: "" };
 const { auth, firestore } = customerFirebase();
+const accountPage = location.pathname.replace(/\/$/, "") === "/service/account";
+const returnVisit = new URLSearchParams(location.search).get("visit");
+const paymentReturn = Boolean(returnVisit && new URLSearchParams(location.search).has("razorpay_payment_link_id"));
 
 function authMessage(error: unknown) {
   switch ((error as { code?: string })?.code) {
@@ -28,7 +32,8 @@ function authMessage(error: unknown) {
   }
 }
 
-function PhoneVerification({ onVerified, onBack }: {
+function PhoneVerification({ onVerified, onBack, account }: {
+  account?: boolean;
   onVerified: (user: User) => void;
   onBack: () => void;
 }) {
@@ -99,8 +104,8 @@ function PhoneVerification({ onVerified, onBack }: {
   return <section className="service-card service-verify" aria-labelledby="verify-title">
     <button className="service-back" type="button" onClick={onBack} disabled={busy}><ArrowLeft size={17} /> Back</button>
     <div className="service-icon"><Smartphone size={23} /></div>
-    <h2 id="verify-title">{confirmation ? "Enter your SMS code" : "Verify your mobile number"}</h2>
-    <p className="service-muted">{confirmation ? "Use the six-digit code sent to " + phone + "." : "Use the same number you gave the workshop."}</p>
+    <h2 id="verify-title">{confirmation ? "Enter your SMS code" : account ? "Sign in or sign up" : "Verify your mobile number"}</h2>
+    <p className="service-muted">{confirmation ? "Use the six-digit code sent to " + phone + "." : account ? "Enter your mobile number. We’ll text you a code to sign in or create your account." : "Use the same number you gave the workshop."}</p>
     <form className="service-form" onSubmit={(event) => void submit(event)}>
       {confirmation ? <label>SMS code<input key="otp" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
         autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoFocus required /></label>
@@ -121,7 +126,9 @@ function PhoneVerification({ onVerified, onBack }: {
   </section>;
 }
 
-function VisitDetails({ visit, busy, cancel }: { visit: VisitView; busy: boolean; cancel: (visit: VisitView) => Promise<boolean> }) {
+function VisitDetails({ visit, user, online, busy, cancel }: {
+  visit: VisitView; user: User; online: boolean; busy: boolean; cancel: (visit: VisitView) => Promise<boolean>;
+}) {
   const [confirm, setConfirm] = useState(false);
   return <article className="service-visit" aria-labelledby="service-vehicle-title">
     <div className="service-visit-head">
@@ -134,6 +141,11 @@ function VisitDetails({ visit, busy, cancel }: { visit: VisitView; busy: boolean
       {visit.stage !== "booked" && !isClosed(visit.stage) && <div><dt>Estimated pickup</dt><dd>{visit.pickupAt ? visitWhen(visit.pickupAt) : "Pending"}</dd></div>}
       <div><dt>Last updated</dt><dd>{visitWhen(visit.updatedAt)}</dd></div>
     </dl>
+    {visit.stage === "ready" && <div className="service-pickup-contact">
+      <p>Running late for pickup?</p>
+      <a className="button" href={latePickupPhone.uri}>Call mechanic · {latePickupPhone.label}</a>
+    </div>}
+    {visit.quote && <CustomerQuote key={visit.quote.id} visit={visit} user={user} online={online} />}
     <h4>Visit timeline</h4>
     <ol className="service-timeline">
       {[...visit.timeline].reverse().map(({ stage, at }, index) => <li key={at + "-" + index}>
@@ -150,9 +162,62 @@ function VisitDetails({ visit, busy, cancel }: { visit: VisitView; busy: boolean
   </article>;
 }
 
+function CustomerQuote({ visit, user, online }: { visit: VisitView; user: User; online: boolean }) {
+  const quote = visit.quote!;
+  const [enabled, setEnabled] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!online || quote.paidAt) return;
+    let active = true;
+    void publicServiceRequest<{ enabled: boolean }>("payment-config").then(
+      (result) => { if (active) setEnabled(result.enabled); },
+      () => { if (active) setEnabled(false); },
+    );
+    return () => { active = false; };
+  }, [online, quote.paidAt]);
+
+  useEffect(() => {
+    if (!enabled || !online || !paymentReturn || returnVisit !== visit.id || quote.paidAt) return;
+    const check = () => send<{ paid: boolean }>(user, "quote-payment-status", { visitId: visit.id, quoteId: quote.id });
+    void check().catch(() => {});
+    const timer = window.setInterval(() => { void check().catch(() => {}); }, 5000);
+    const stop = window.setTimeout(() => window.clearInterval(timer), 60_000);
+    return () => { window.clearInterval(timer); window.clearTimeout(stop); };
+  }, [enabled, online, user, visit.id, quote.id, quote.paidAt]);
+
+  async function checkout(create: boolean) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await send<{ paid: boolean; url?: string }>(user, create ? "quote-checkout" : "quote-payment-status", {
+        visitId: visit.id, quoteId: quote.id,
+      });
+      if (result.url) location.assign(result.url);
+      else setMessage(result.paid ? "Payment confirmed." : "Payment is still pending.");
+    } catch (error) {
+      setMessage(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section aria-label="Final quote" className="service-quote">
+    <h4>Final quote</h4>
+    <QuoteSummary quote={quote} />
+    {!quote.paidAt && (!online ? <p>Reconnect to pay online.</p> : enabled === false
+      ? <p>Online payment is unavailable. Contact reception to pay.</p>
+      : enabled && <div className="service-actions">
+        <button type="button" className="button primary" disabled={busy} onClick={() => void checkout(true)}>Pay by UPI</button>
+        <button type="button" className="button" disabled={busy} onClick={() => void checkout(false)}>Check payment status</button>
+      </div>)}
+    {!quote.paidAt && message && <p role="status">{message}</p>}
+  </section>;
+}
+
 export default function CustomerService() {
-  const [screen, setScreen] = useState<Screen>(() => location.hash === "#visits" ? "visits" : "book");
-  const [authTarget, setAuthTarget] = useState<"book" | "visits">("book");
+  const [screen, setScreen] = useState<Screen>(() => accountPage ? "verify" : location.hash === "#visits" || returnVisit ? "visits" : "book");
+  const [authTarget, setAuthTarget] = useState<"book" | "visits">(accountPage ? "visits" : "book");
   const [user, setUser] = useState<User | null | undefined>(auth ? undefined : null);
   const [catalog, setCatalog] = useState<Catalog>();
   const [catalogError, setCatalogError] = useState("");
@@ -164,7 +229,7 @@ export default function CustomerService() {
   const [vehicle, setVehicle] = useState(emptyVehicle);
   const [refresh, setRefresh] = useState(0);
   const [visitState, setVisitState] = useState<VisitState>();
-  const [selectedVisitId, setSelectedVisitId] = useState("");
+  const [selectedVisitId, setSelectedVisitId] = useState(returnVisit ?? "");
   const [receipt, setReceipt] = useState<(Receipt & { vehicle: string })>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -181,6 +246,9 @@ export default function CustomerService() {
   const slot = slots?.find((item) => item.startAt === startAt);
 
   useEffect(() => auth ? onAuthStateChanged(auth, (next) => setUser(next?.phoneNumber ? next : null)) : undefined, []);
+  useEffect(() => {
+    if (accountPage && user && screen === "verify") chooseScreen("visits");
+  }, [screen, user]);
 
   useEffect(() => {
     if (!uid || !firestore) return;
@@ -225,6 +293,7 @@ export default function CustomerService() {
   }, []);
 
   function chooseScreen(target: "book" | "visits") {
+    if (location.pathname === "/service/account") history.replaceState(null, "", "/service" + (target === "visits" ? "#visits" : ""));
     setScreen(target);
     setError("");
     setNotice("");
@@ -311,7 +380,7 @@ export default function CustomerService() {
         setSelectedVisitId("");
         setClaiming(false);
         setClaimCode("");
-      })}>Sign out</button> : <span className="service-header-label">Service</span>}
+      })}>Sign out</button> : screen !== "verify" && <a className="button" href="/service/account">Sign in / Sign up</a>}
     </header>
     <main className="service-main">
       <div className="service-hero">
@@ -326,7 +395,7 @@ export default function CustomerService() {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
 
-      {screen === "verify" && <PhoneVerification onBack={() => chooseScreen(authTarget)} onVerified={(verified) => {
+      {screen === "verify" && <PhoneVerification account={accountPage && authTarget === "visits"} onBack={() => chooseScreen(accountPage ? "book" : authTarget)} onVerified={(verified) => {
         setUser(verified);
         chooseScreen(authTarget);
         if (authTarget === "book") setNotice("Mobile number verified. Confirm your appointment below.");
@@ -362,7 +431,7 @@ export default function CustomerService() {
                 )}</div>}
             </fieldset>
             {slot && <>
-              <p className="service-summary"><CalendarDays size={19} /><span><strong>{service?.name}</strong>{visitWhen(slot.startAt)}</span></p>
+              <p className="service-summary"><CalendarDays size={19} /><span><strong>{service?.name}</strong>{longDate(slot.startAt)} · {timeRange(slot.startAt, slot.endAt)} IST</span></p>
               <label>Your name<input value={vehicle.customerName} onChange={(event) => setVehicle({ ...vehicle, customerName: event.target.value })}
                 autoComplete="name" maxLength={100} required /></label>
               <div className="service-grid">
@@ -393,7 +462,7 @@ export default function CustomerService() {
           {rows.length > 1 && <label className="service-select-visit">Select a visit<select value={visit?.id ?? ""} onChange={(event) => setSelectedVisitId(event.target.value)}>
             {rows.map((row) => <option key={row.id} value={row.id}>{row.vehicle} · {row.reference}</option>)}
           </select></label>}
-          {visit && <VisitDetails key={visit.id} visit={visit} busy={busy} cancel={cancel} />}
+          {visit && <VisitDetails key={visit.id} visit={visit} user={user} online={stageSync === "live"} busy={busy} cancel={cancel} />}
           {!claiming ? <button className="button" type="button" onClick={() => { setClaiming(true); setError(""); }}>Add a walk-in visit <ChevronRight size={16} /></button>
             : <form className="service-form service-claim" onSubmit={(event) => void claim(event)}>
               <label>One-time code from reception<input value={claimCode} onChange={(event) => setClaimCode(event.target.value.toUpperCase())}

@@ -8,8 +8,8 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { errorMessage, ApiError } from "../../../shared/client";
-import { customerCanCancel, localDay, longDate, midnight, plusDays, shortTime, visitWhen } from "../../../shared/calendar";
-import { cancellationNotice, isClosed, stageLabel, type BookingSlot, type Service, type VisitView } from "../../../shared/domain";
+import { customerCanCancel, localDay, longDate, midnight, plusDays, shortTime, timeRange, visitWhen } from "../../../shared/calendar";
+import { cancellationNotice, isClosed, latePickupPhone, rupees, stageLabel, type BookingSlot, type Service, type VisitView } from "../../../shared/domain";
 import { api, firebase } from "./firebase";
 
 type PublicService = Pick<Service, "id" | "name" | "durationMinutes">;
@@ -187,7 +187,7 @@ function Portal() {
     <View style={s.header}>
       <View style={s.brandMark}><Text style={s.brandMarkText}>RK</Text></View><View style={s.brand}><Text style={s.brandTitle}>RK Motors</Text><Text style={s.small}>Service</Text></View>
       {screen !== "home" && <Button label="Back" small onPress={() => go(back)} />}
-      {screen === "home" && !!user && <Button label="Account" small onPress={() => open("account")} />}
+      {screen === "home" && <Button label={user ? "Account" : "Sign in / Sign up"} small onPress={() => open("account")} />}
     </View>
     <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
       {(message || startup) && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.notice}>{message || startup}</Text>}
@@ -220,7 +220,7 @@ function Portal() {
             {!!slots?.length && <View style={s.wrap}>{slots.map((time) => <Button key={time.startAt} label={shortTime(time.startAt)} selected={slot?.startAt === time.startAt} small onPress={() => setSlot(time)} />)}</View>}
           </View>}
           {slot && <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Your details</Text>
-            <View style={s.bookingSummary}><Text style={s.fieldLabel}>{selectedService?.name}</Text><Text style={s.copy}>{visitWhen(slot.startAt)}</Text></View>
+            <View style={s.bookingSummary}><Text style={s.fieldLabel}>{selectedService?.name}</Text><Text style={s.copy}>{longDate(slot.startAt)} · {timeRange(slot.startAt, slot.endAt)} IST</Text></View>
             <Field label="Your name" value={vehicle.customerName} maxLength={100} onChangeText={(customerName) => setVehicle({ ...vehicle, customerName })} />
             <Field label="Vehicle model" value={vehicle.vehicle} maxLength={80} onChangeText={(model) => setVehicle({ ...vehicle, vehicle: model })} />
             <Field label="Registration number" value={vehicle.registration} maxLength={20} autoCapitalize="characters" onChangeText={(registration) => setVehicle({ ...vehicle, registration })} />
@@ -228,7 +228,7 @@ function Portal() {
           </View>}
         </>}
       </>}
-      {screen === "otp" && <View style={s.card}><Title title={authTarget === "delete" ? "Verify your account" : "Verify your mobile number"} text={confirmation ? "Enter the six-digit code from your SMS." : "We’ll text you a code to verify your number."} />
+      {screen === "otp" && <View style={s.card}><Title title={authTarget === "delete" ? "Verify your account" : authTarget === "account" ? "Sign in or sign up" : "Verify your mobile number"} text={confirmation ? "Enter the six-digit code from your SMS." : authTarget === "account" ? "We’ll text you a code to sign in or create your account." : "We’ll text you a code to verify your number."} />
         {confirmation ? <>
           <Field label="SMS verification code" value={code} keyboardType="number-pad" autoComplete="sms-otp" textContentType="oneTimeCode" maxLength={6} onChangeText={setCode} />
           <Button label="Verify code" primary disabled={busy} onPress={() => void verify()} />
@@ -254,6 +254,10 @@ function Portal() {
           {visit.startAt && <Text style={s.copy}>Appointment {visitWhen(visit.startAt)}</Text>}
           <Text style={s.small}>Last updated {visitWhen(visit.updatedAt)}</Text>
         </View>
+        {visit.stage === "ready" && <View style={s.card}><Text style={s.copy}>Running late for pickup?</Text>
+          <Button label={"Call mechanic · " + latePickupPhone.label} onPress={() => void perform(() => Linking.openURL(latePickupPhone.uri))} />
+        </View>}
+        {visit.quote && <FinalQuote key={visit.quote.id} visit={visit} offline={offline} />}
         <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Visit timeline</Text>
           {[...visit.timeline].reverse().map(({ stage, at }, index) => <View key={at + "-" + index} style={s.timeline}><Text style={s.bodyText}>{stageLabel[stage]}</Text><Text style={s.small}>{visitWhen(at)}</Text></View>)}
         </View>
@@ -283,6 +287,66 @@ function Portal() {
     <View style={s.navigation}><Button label="Home" selected={screen === "home"} onPress={() => go("home")} />
       <Button label="My Visits" selected={screen === "visits" || screen === "visit"} onPress={() => open("visits")} /></View>
   </SafeAreaView>;
+}
+
+function FinalQuote({ visit, offline }: { visit: VisitView; offline: boolean }) {
+  const quote = visit.quote!;
+  const [available, setAvailable] = useState<boolean>();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const checkoutOpened = useRef(false);
+  useEffect(() => {
+    if (offline || quote.paidAt) return;
+    let current = true;
+    void api<{ enabled: boolean }>("payment-config").then(
+      (result) => { if (current) setAvailable(result.enabled); },
+      () => { if (current) setAvailable(false); },
+    );
+    return () => { current = false; };
+  }, [offline, quote.paidAt]);
+  useEffect(() => {
+    if (offline || !available || quote.paidAt) return;
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state !== "active" || !checkoutOpened.current) return;
+      void api("quote-payment-status", { visitId: visit.id, quoteId: quote.id }, undefined, true).catch(() => {});
+    });
+    return () => listener.remove();
+  }, [offline, available, quote.paidAt, quote.id, visit.id]);
+
+  async function checkout(create: boolean) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await api<{ paid: boolean; url?: string }>(create ? "quote-checkout" : "quote-payment-status", {
+        visitId: visit.id, quoteId: quote.id,
+      }, undefined, true);
+      if (result.url) {
+        checkoutOpened.current = true;
+        await Linking.openURL(result.url);
+      } else setMessage(result.paid ? "Payment confirmed." : "Payment is still pending.");
+    } catch (error) {
+      setMessage(customerMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <View style={s.card}>
+    <Text accessibilityRole="header" style={s.heading}>Final quote</Text>
+    {quote.items.map((line, index) => <View key={index} style={[s.row, s.timeline]}>
+      <Text style={[s.bodyText, s.flex]}>{line.description} × {line.quantity}</Text>
+      <Text style={s.bodyText}>{rupees(line.unitPaise * line.quantity)}</Text>
+    </View>)}
+    <Text style={s.fieldLabel}>Total {rupees(quote.totalPaise)}</Text>
+    <Text accessibilityLiveRegion="polite" style={s.stage}>{quote.paidAt ? "Paid" : "Awaiting payment"}</Text>
+    {!quote.paidAt && (offline ? <Text style={s.copy}>Reconnect to pay online.</Text> : available === false
+      ? <Text style={s.copy}>Online payment is unavailable. Contact reception to pay.</Text>
+      : available && <>
+        <Button label="Pay by UPI" primary disabled={busy} onPress={() => void checkout(true)} />
+        <Button label="Check payment status" disabled={busy} onPress={() => void checkout(false)} />
+      </>)}
+    {!quote.paidAt && !!message && <Text accessibilityLiveRegion="polite" style={s.copy}>{message}</Text>}
+  </View>;
 }
 
 function ReceptionLink() {

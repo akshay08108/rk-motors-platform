@@ -30,7 +30,7 @@ export function customerFirebase() {
 
 const api = emulator ? "http://127.0.0.1:" + (env.VITE_FUNCTIONS_EMULATOR_PORT || "5001") + "/demo-rk-motors/asia-south1/workshopApi" : env.VITE_WORKSHOP_API ?? "";
 export const connected = Boolean(config && api);
-export function publicServiceRequest<T>(operation: "catalog" | "slots", query?: Record<string, string>) {
+export function publicServiceRequest<T>(operation: "catalog" | "slots" | "payment-config", query?: Record<string, string>) {
   return callApi<T>(api, operation, undefined, undefined, query);
 }
 export async function staffSignIn() {

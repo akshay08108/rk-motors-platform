@@ -1,4 +1,4 @@
-import { availability, chooseRegularBay, customerCanCancel, localDay, midnight } from "../../shared/calendar";
+import { availability, availableRegularBays, chooseRegularBay, customerCanCancel, localDay, midnight } from "../../shared/calendar";
 import { type Reservation, type Visit } from "../../shared/domain";
 import { randomUUID } from "node:crypto";
 import {
@@ -19,7 +19,14 @@ export async function slots(serviceId: string, date: string, asStaff = false) {
   const settings = nowSettings(config);
   const service = settings.services.find((item) => item.id === serviceId);
   if (!service) return fail(404, "This service is unavailable.");
-  return { open: settings.bookingOpen || asStaff, slots: availability(date, service, settings, rows(calendar), Date.now(), asStaff) };
+  const reservations = rows(calendar);
+  return {
+    open: settings.bookingOpen || asStaff,
+    slots: availability(date, service, settings, reservations, Date.now(), asStaff).map((slot) => {
+      const bays = availableRegularBays(service, settings, reservations, slot);
+      return { ...slot, remainingBays: bays.length, ...(asStaff ? { nextBay: bays[0] } : {}) };
+    }),
+  };
 }
 
 export async function book(actor: Actor, input: Record<string, unknown>, asStaff: boolean) {
@@ -55,7 +62,7 @@ export async function book(actor: Actor, input: Record<string, unknown>, asStaff
       technicianUid: null, note: "", createdAt: now, updatedAt: now, timeline: [{ stage: "booked", at: now }],
     };
     tx.set(calendar, { reservations: [...occupied, { ...slot, bayId, visitId: visit.id }] });
-    const receipt = { id: visit.id, reference, startAt };
+    const receipt = { id: visit.id, reference, startAt, endAt: slot.endAt, ...(asStaff ? { bayId } : {}) };
     tx.create(command, { receipt, fingerprint, createdAt: now });
     saveVisit(tx, data, "confirmed", event, "confirmed");
     return receipt;

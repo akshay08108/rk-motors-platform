@@ -39,6 +39,9 @@ export async function staff(actor: Actor): Promise<StaffAccess & { uid: string }
   if (!value?.enabled || value.uid && value.uid !== actor.uid) return fail(403, "Workshop access is required.");
   return { ...value, email, uid: actor.uid };
 }
+export function canWorkOnVisit(visit: Visit, member: StaffAccess & { uid: string }) {
+  return member.role !== "technician" || visit.technicianUid === member.uid || visit.technicianEmail === member.email;
+}
 export function staffDesk(value: StaffAccess) {
   if (value.role === "technician") fail(403, "Reception or owner access is required.");
 }
@@ -55,7 +58,7 @@ export function requireAccount(snapshot: DocumentSnapshot) {
 
 export function customerView(visit: Visit): VisitView {
   const { id, reference, vehicle, registration, serviceName, stage, startAt, pickupAt, createdAt, updatedAt, timeline } = visit;
-  return { id, reference, vehicle, registration, serviceName, stage, startAt, pickupAt, createdAt, updatedAt, timeline };
+  return { id, reference, vehicle, registration, serviceName, stage, startAt, pickupAt, createdAt, updatedAt, timeline, ...(visit.quote ? { quote: visit.quote } : {}) };
 }
 export function saveVisit(tx: Transaction, visit: Visit, event: string, changeId: string, alert?: AlertType) {
   tx.set(visitRef(visit.id), visit);

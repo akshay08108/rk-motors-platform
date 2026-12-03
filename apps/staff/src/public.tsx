@@ -8,12 +8,12 @@ export function PublicSite({ path }: { path: string }) {
   const apple = env.VITE_APP_STORE_URL;
   const android = env.VITE_GOOGLE_PLAY_URL;
   return <div className="public-site">
-    <header className="public-top"><Brand /><a className="quiet-link" href="/workshop">Workshop sign-in <ArrowRight size={16} /></a></header>
+    <header className="public-top"><Brand /><a className="quiet-link" href="/service/account">Sign in / Sign up <ArrowRight size={16} /></a></header>
     <main className="public-content" id="main">
       {path === "/delete-account" ? <Suspense fallback={<p role="status">Opening account deletion…</p>}><DeleteAccount /></Suspense> : path === "/privacy" ? <section className="plain-page">
         <h1>Privacy</h1>
         <p>RK Motors uses your verified mobile number, name, and vehicle details to manage your visits and show their progress on the website and in the app.</p>
-        <p>Firebase provides sign-in and data storage. If you opt in to WhatsApp updates, we send booking and pickup details through WhatsApp. You can change that preference in the app or reply STOP.</p>
+        <p>Firebase provides sign-in and data storage. Razorpay processes online payments when checkout is available. If you opt in to WhatsApp updates, we send booking and pickup details through WhatsApp. You can change that preference in the app or reply STOP.</p>
         <p>Account deletion removes access and recordings tied to your customer account. The workshop retains details needed to finish open visits and keep required business records.</p>
         <a className="quiet-link" href="/delete-account">Delete your customer account</a>
       </section> : <>

@@ -9,7 +9,7 @@ import "./styles.css";
 const path = location.pathname.replace(/\/$/, "");
 createRoot(document.getElementById("root")!).render(
   <Suspense fallback={<p role="status">Opening RK Motors…</p>}>
-    {path === "/workshop" ? <StaffApp /> : path === "/service" ? <CustomerService />
+    {path === "/workshop" ? <StaffApp /> : (path === "/service" || path === "/service/account") ? <CustomerService />
       : path === "/demo" ? <BookingDemo /> : <PublicSite path={path} />}
   </Suspense>,
 );

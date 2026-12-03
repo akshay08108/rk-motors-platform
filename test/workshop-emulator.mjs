@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { deleteApp, initializeApp } from "firebase/app";
 import { collection, connectFirestoreEmulator, disableNetwork, doc, enableNetwork, getDocs, getFirestore, onSnapshot, or, query, where } from "firebase/firestore";
 
@@ -89,13 +89,22 @@ const date = daysAhead(2);
 settings.closures = [daysAhead(3)];
 expect(await call("staff-save-settings", owner, settings));
 
-const firstTime = expect(await call("slots", undefined, undefined, { service: "general", date })).slots[0].startAt;
+const first = expect(await call("staff-slots", owner, undefined, { service: "general", date })).slots[0];
+const firstTime = first.startAt;
+assert.equal(first.nextBay, "R1");
+assert.equal(first.remainingBays, 5);
+assert.equal(first.endAt - first.startAt, 90 * 60_000);
 const create = (who, payload = {}) => call("book", who, {
   requestId: randomUUID(), serviceId: "general", startAt: firstTime, customerName: "Test customer",
   vehicle: "Fixture hatchback", registration: "MH 00 XX 0100", ...payload,
 });
 const orders = [];
-for (let i = 0; i < 4; i++) orders.push(expect(await create(alice), 201));
+for (let i = 0; i < 4; i++) {
+  const times = expect(await call("staff-slots", owner, undefined, { service: "general", date })).slots;
+  assert.equal(times.find(({ startAt }) => startAt === firstTime).nextBay, "R" + (i + 1));
+  assert.equal(times.find(({ startAt }) => startAt === firstTime + 60 * 60_000).remainingBays, 5 - i);
+  orders.push(expect(await create(alice), 201));
+}
 const contested = await Promise.all([create(bob), create(carol)]);
 assert.deepEqual(contested.map((item) => item.status).sort(), [201, 409]);
 assert.ok(!(expect(await call("slots", undefined, undefined, { service: "general", date })).slots.some(({ startAt }) => startAt === firstTime)));
@@ -137,6 +146,66 @@ await enableNetwork(customerDb);
 await watchStage(liveVisit, "quality-check");
 assert.equal((await view(orders[2].id, alice.uid, alice)).stage, "booked");
 assert.ok(!(await view(visitId, alice.uid, alice)).fields.note);
+const items = [
+  { description: "Brake pads", quantity: 2, unitPaise: 45050 },
+  { description: "Fitting", quantity: 1, unitPaise: 25000 },
+];
+expect(await call("staff-send-quote", tech, { visitId: orders[2].id, items }), 404);
+expect(await call("staff-send-quote", owner, { visitId: orders[2].id, items }), 409);
+expect(await call("staff-send-quote", tech, { visitId, items: [{ ...items[0], unitPaise: 10.5 }] }), 422);
+const quote = expect(await call("staff-send-quote", tech, { visitId, items }));
+assert.equal(quote.totalPaise, 115100);
+assert.equal(expect(await call("staff-send-quote", tech, { visitId, items })).id, quote.id);
+expect(await call("staff-send-quote", tech, { visitId, items: items.slice(1) }), 409);
+assert.equal((await view(visitId, alice.uid, alice)).fields.quote.mapValue.fields.totalPaise.integerValue, "115100");
+assert.equal((await view(visitId, alice.uid, bob)).status, 403);
+expect(await call("quote-checkout", bob, { visitId, quoteId: quote.id }), 404);
+expect(await call("quote-checkout", alice, { visitId, quoteId: randomUUID() }), 409);
+const checkoutInput = { visitId, quoteId: quote.id };
+expect(await call("staff-stage", tech, { visitId, stage: "ready" }));
+expect(await call("staff-stage", tech, { visitId, stage: "collected" }), 403);
+expect(await call("staff-stage", owner, { visitId, stage: "collected" }), 422);
+const collectVisit = (paymentMethod) => call("staff-stage", owner, {
+  visitId, stage: "collected", paymentMethod, invoice: "RK-EXT-001",
+});
+const mockEndpoint = process.env.RK_TEST_RAZORPAY_MOCK_URL;
+if (mockEndpoint) {
+  assert.equal(expect(await call("payment-config")).enabled, true);
+  const tests = await Promise.all([call("quote-checkout", alice, checkoutInput), call("quote-checkout", alice, checkoutInput)]);
+  assert.deepEqual(tests.map((item) => expect(item).url), ["https://rzp.io/rzp/localQuote", "https://rzp.io/rzp/localQuote"]);
+  assert.deepEqual(expect(await call("quote-payment-status", alice, checkoutInput)), { paid: false });
+  const hook = async (link, valid = true) => {
+    const raw = JSON.stringify({ event: "payment_link.paid", payload: { payment_link: { entity: link } } });
+    const signature = createHmac("sha256", valid ? "local-webhook-test-secret" : "invalid").update(raw).digest("hex");
+    return fetch(endpoint + "?op=razorpay-webhook", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Razorpay-Signature": signature }, body: raw,
+    });
+  };
+  const updateLink = async () => (await fetch(mockEndpoint + "/test-paid", { method: "POST" })).json();
+  expect(await collectVisit("cash"), 409);
+  expect(await collectVisit("outstanding"));
+  const before = await (await fetch(source + "visits/" + visitId, { headers: { Authorization: "Bearer " + owner.idToken } })).json();
+  assert.equal(before.fields.collection.mapValue.fields.outstandingPaise.integerValue, "115100");
+  const settled = await updateLink();
+  assert.equal((await hook(settled, false)).status, 401);
+  assert.equal((await hook(settled)).status, 204);
+  assert.equal((await hook(settled)).status, 204);
+  assert.deepEqual(expect(await call("quote-payment-status", alice, checkoutInput)), { paid: true });
+  assert.ok((await view(visitId, alice.uid, alice)).fields.quote.mapValue.fields.paidAt.integerValue);
+} else {
+  assert.equal(expect(await call("payment-config")).enabled, false);
+  expect(await call("quote-checkout", alice, checkoutInput), 503);
+  expect(await collectVisit("cash"));
+}
+
+expect(await collectVisit("cash"));
+const collected = await (await fetch(source + "visits/" + visitId, { headers: { Authorization: "Bearer " + owner.idToken } })).json();
+assert.equal(collected.fields.collection.mapValue.fields.invoice.stringValue, "RK-EXT-001");
+assert.equal(collected.fields.collection.mapValue.fields.paidPaise.integerValue, "115100");
+assert.equal(collected.fields.collection.mapValue.fields.outstandingPaise.integerValue, "0");
+const collectedView = await view(visitId, alice.uid, alice);
+assert.equal(collectedView.stage, "collected");
+assert.ok(!collectedView.fields.collection);
 
 const walkIn = (bay) => call("staff-walk-in", owner, { emergencyBay: bay, serviceId: "general", customerName: "Walk-in", phone: "+919000000001",
   vehicle: "Test SUV", registration: "MH 00 XX 0200" });
@@ -154,4 +223,4 @@ expect(await walkIn("E1"), 201);
 expect(await call("consent", alice, { optedIn: true }));
 expect(await call("consent", alice, { optedIn: false }));
 await deleteApp(customerApp);
-console.log("Passed concurrency, OTP, assignment before first technician sign-in, staff and customer access, live updates and reconnect, reschedule rollback, cancellation, emergency capacity, and one-time claim.");
+console.log("Passed concurrency, OTP, assignment before first technician sign-in, staff and customer access, live updates and reconnect, reschedule rollback, cancellation, emergency capacity, one-time claim, private quotes and checkout verification.");

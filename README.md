@@ -32,3 +32,11 @@ The English utility templates are `rk_booking_confirmation`, `rk_booking_resched
 ## Design diagrams
 
 The editable PlantUML files in [docs/uml](docs/uml) cover customer and staff use cases, the class model, booking and live tracking, and the visit state machine.
+
+## Online payments
+
+The assigned technician, owner or reception can send one final quote per visit during Quality check or Ready for pickup. Customers see it in My Visits. Customers whose visit was created at reception can add the visit to their account with a claim code.
+
+To enable live UPI checkout, create the `RK_RAZORPAY` secret in Google Cloud Secret Manager in the Firebase project. Set its value to JSON with the string properties `keyId`, `keySecret`, and `webhookSecret`. Use a live Razorpay API key with UPI enabled on the merchant account. Grant Secret Manager Secret Accessor on this secret to the deployed `workshopApi` runtime service account. Never put these values in Vercel client variables, Expo variables, or the repository.
+
+In Razorpay, register the live `payment_link.paid` webhook at `https://asia-south1-rk-motors-platform-08108.cloudfunctions.net/workshopApi?op=razorpay-webhook` with the same webhook secret. RK Motors uses a Standard Payment Link so customers can select UPI in Razorpay checkout. The workshop verifies the paid amount and quote reference with Razorpay before marking the quote paid. Customers can still see their quote when payments are unavailable.

@@ -11,3 +11,10 @@
 .public-copy h1{font-size:clamp(3rem,5.1vw,5.1rem);text-wrap:balance}
 .public-copy .availability-note{margin-top:.75rem;color:#c4dbcf}
 .public-copy .availability-note a{color:inherit;text-underline-offset:3px}
+
+.quote-summary ul { list-style: none; padding: 0; margin: 0; }
+.quote-summary li, .quote-summary p { display: flex; justify-content: space-between; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid #d7e5de; }
+.quote-summary li strong, .quote-summary p strong:last-child { white-space: nowrap; }
+.quote-summary .stage-chip { margin-block: .5rem; }
+.quote-line { display: grid; gap: .7rem; }
+.payment-amount { display: grid; text-align: right; }
