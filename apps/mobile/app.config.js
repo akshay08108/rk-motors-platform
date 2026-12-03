@@ -21,11 +21,7 @@ module.exports = {
     android: { package: "com.rkmotors.service", googleServicesFile: configPath("GOOGLE_SERVICES_JSON", "google-services.json") },
     plugins: ["@react-native-firebase/app", "@react-native-firebase/auth", ["expo-build-properties", {
       ios: { useFrameworks: "static" },
-      android: {
-        // Firebase Auth 25 uses Kotlin 2.4 metadata.
-        kotlinVersion: "2.4.0",
-        usesCleartextTraffic: process.env.EXPO_PUBLIC_USE_EMULATORS === "1",
-      },
+      android: { usesCleartextTraffic: process.env.EXPO_PUBLIC_USE_EMULATORS === "1" },
     }]],
   },
 };
