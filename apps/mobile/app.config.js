@@ -8,7 +8,7 @@ module.exports = {
     platforms: ["ios", "android"],
     slug: "rk-motors-service",
     owner: "yuvoy-tech",
-    version: "1.0.0",
+    version: "1.0.1",
     scheme: "rkmotorsservice",
     userInterfaceStyle: "light",
     extra: { eas: { projectId: "015adfc3-1c71-4b22-bf26-9511aac62166" } },
@@ -18,7 +18,7 @@ module.exports = {
       supportsTablet: true,
       infoPlist: { UIBackgroundModes: ["remote-notification"], ITSAppUsesNonExemptEncryption: false },
     },
-    android: { package: "com.rkmotors.service", googleServicesFile: configPath("GOOGLE_SERVICES_JSON", "google-services.json") },
+    android: { versionCode: 2, package: "com.rkmotors.service", googleServicesFile: configPath("GOOGLE_SERVICES_JSON", "google-services.json") },
     plugins: ["@react-native-firebase/app", "@react-native-firebase/auth", ["expo-build-properties", {
       ios: { useFrameworks: "static" },
       android: { usesCleartextTraffic: process.env.EXPO_PUBLIC_USE_EMULATORS === "1" },
