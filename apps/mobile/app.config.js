@@ -7,9 +7,11 @@ module.exports = {
     name: "RK Motors Service",
     platforms: ["ios", "android"],
     slug: "rk-motors-service",
+    owner: "yuvoy-tech",
     version: "1.0.0",
     scheme: "rkmotorsservice",
     userInterfaceStyle: "light",
+    extra: { eas: { projectId: "015adfc3-1c71-4b22-bf26-9511aac62166" } },
     ios: {
       bundleIdentifier: "com.rkmotors.service",
       googleServicesFile: configPath("GOOGLE_SERVICE_INFO_PLIST", "GoogleService-Info.plist"),
