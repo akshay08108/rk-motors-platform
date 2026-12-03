@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { deleteApp, initializeApp } from "firebase/app";
-import { connectFirestoreEmulator, disableNetwork, doc, enableNetwork, getFirestore, onSnapshot } from "firebase/firestore";
+import { collection, connectFirestoreEmulator, disableNetwork, doc, enableNetwork, getDocs, getFirestore, onSnapshot, or, query, where } from "firebase/firestore";
 
 const project = "demo-rk-motors";
-const authHost = "http://127.0.0.1:9099";
-const endpoint = "http://127.0.0.1:5001/" + project + "/asia-south1/workshopApi";
-const source = "http://127.0.0.1:8080/v1/projects/" + project + "/databases/(default)/documents/";
-assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "Only run this test against the emulator.");
+const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
+assert.ok(firestoreHost, "Only run this test against the emulator.");
+const [firestoreName, firestorePort] = firestoreHost.split(":");
+const authHost = "http://" + (process.env.FIREBASE_AUTH_EMULATOR_HOST ?? "127.0.0.1:9099");
+const endpoint = "http://" + (process.env.RK_TEST_FUNCTIONS_HOST ?? "127.0.0.1:5001") + "/" + project + "/asia-south1/workshopApi";
+const source = "http://" + firestoreHost + "/v1/projects/" + project + "/databases/(default)/documents/";
 
 async function auth(op, data) {
   const response = await fetch(authHost + "/identitytoolkit.googleapis.com/v1/accounts:" + op + "?key=demo", {
@@ -73,13 +75,12 @@ const techEmail = "rk-tech@example.test";
 await seedStaff(ownerEmail, "owner");
 await seedStaff(techEmail, "technician");
 const customerApp = initializeApp({ projectId: project, apiKey: "demo" });
-const [owner, tech, alice, bob, carol] = await Promise.all([
-  google(ownerEmail), google(techEmail), phone("+919000000001"), phone("+919000000002"), phone("+919000000003"),
+const [owner, alice, bob, carol] = await Promise.all([
+  google(ownerEmail), phone("+919000000001"), phone("+919000000002"), phone("+919000000003"),
 ]);
 const customerDb = getFirestore(customerApp);
-connectFirestoreEmulator(customerDb, "127.0.0.1", 8080, { mockUserToken: alice.idToken });
+connectFirestoreEmulator(customerDb, firestoreName, Number(firestorePort), { mockUserToken: alice.idToken });
 expect(await call("staff-join", owner, {}));
-expect(await call("staff-join", tech, {}));
 const settings = expect(await call("staff-settings", owner));
 settings.bookingOpen = true;
 settings.days = [0, 1, 2, 3, 4, 5, 6];
@@ -107,8 +108,22 @@ expect(await call("cancel", alice, { visitId: orders[1].id, confirmed: true }));
 expect(await call("cancel", alice, { visitId: orders[1].id, confirmed: true }));
 assert.ok(expect(await call("slots", undefined, undefined, { service: "general", date })).slots.some(({ startAt }) => startAt === firstTime));
 expect(await call("staff-stage", owner, { visitId, stage: "checked-in" }));
-expect(await call("staff-stage", tech, { visitId, stage: "inspection" }), 404);
-expect(await call("staff-details", owner, { visitId, technicianEmail: techEmail, note: "Private service note", pickupAt: firstTime + 5400000 }));
+expect(await call("staff-details", owner, { visitId, technicianEmail: techEmail }));
+expect(await call("staff-details", owner, { visitId, note: "Private service note", pickupAt: firstTime + 5400000 }));
+const tech = await google(techEmail);
+expect(await call("staff-join", tech, {}));
+const technicianApp = initializeApp({ projectId: project, apiKey: "demo" }, "technician");
+const technicianDb = getFirestore(technicianApp);
+connectFirestoreEmulator(technicianDb, firestoreName, Number(firestorePort), { mockUserToken: tech.idToken });
+const assigned = await getDocs(query(collection(technicianDb, "visits"), or(
+  where("technicianUid", "==", tech.uid), where("technicianEmail", "==", techEmail),
+)));
+assert.deepEqual(assigned.docs.map((row) => row.id), [visitId]);
+assert.equal(assigned.docs[0].data().technicianUid, null);
+assert.equal(assigned.docs[0].data().note, "Private service note");
+expect(await call("staff-stage", tech, { visitId: orders[2].id, stage: "checked-in" }), 403);
+expect(await call("staff-stage", tech, { visitId: orders[2].id, stage: "inspection" }), 404);
+await deleteApp(technicianApp);
 expect(await call("staff-stage", tech, { visitId, stage: "inspection" }));
 const liveVisit = doc(customerDb, "customerAccounts", alice.uid, "visits", visitId);
 await watchStage(liveVisit, "inspection");
@@ -139,4 +154,4 @@ expect(await walkIn("E1"), 201);
 expect(await call("consent", alice, { optedIn: true }));
 expect(await call("consent", alice, { optedIn: false }));
 await deleteApp(customerApp);
-console.log("Passed concurrency, valid OTP sessions, owner and technician roles, cross-account privacy, live updates and reconnection, no note exposure, reschedule rollback, cancellation, emergency capacity, and one-time claim.");
+console.log("Passed concurrency, OTP, assignment before first technician sign-in, staff and customer access, live updates and reconnect, reschedule rollback, cancellation, emergency capacity, and one-time claim.");

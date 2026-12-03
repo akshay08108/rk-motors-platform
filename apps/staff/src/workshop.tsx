@@ -1,7 +1,7 @@
 import { Bell, CalendarDays, CarFront, ChevronRight, ClipboardList, DoorOpen, LayoutDashboard, Menu, Plus, Settings2, Shield, Users, Wrench, X } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { collection, doc, onSnapshot, query, where, type Query } from "firebase/firestore";
+import { collection, doc, onSnapshot, or, query, where, type Query } from "firebase/firestore";
 import { errorMessage } from "../../../shared/client";
 import { localDateInput, localDay, parseLocalDateInput, shortTime, visitWhen } from "../../../shared/calendar";
 import {
@@ -70,7 +70,11 @@ function Dashboard({ user, member }: { user: User; member: Member }) {
     if (!firestore) return;
     const database = firestore;
     const visits = collection(database, "visits");
-    const dispose = [listen<Visit>(desk ? visits : query(visits, where("technicianUid", "==", member.uid)), setVisits, setError)];
+    const assignedVisits = desk ? visits : query(visits, or(
+      where("technicianUid", "==", member.uid),
+      where("technicianEmail", "==", member.email.toLowerCase()),
+    ));
+    const dispose = [listen<Visit>(assignedVisits, setVisits, setError)];
     if (desk) dispose.push(
       listen<StaffAccess>(collection(database, "staffAccess"), setStaff, setError),
       listen<AlertView>(collection(database, "notifications"), setAlerts, setError),
@@ -78,7 +82,7 @@ function Dashboard({ user, member }: { user: User; member: Member }) {
       onSnapshot(doc(database, "workshop/emergency"), (data) => setOccupancy(data.get("occupancy") ?? {}), (err) => setError(errorMessage(err))),
     );
     return () => { for (const unsubscribe of dispose) unsubscribe(); };
-  }, [desk, member.uid]);
+  }, [desk, member.uid, member.email]);
 
   const active = visitList.filter(({ stage }) => stage !== "booked" && !isClosed(stage));
   const booked = visitList.filter(({ stage, startAt }) => stage === "booked" && startAt !== null).sort((a, b) => a.startAt! - b.startAt!);
@@ -150,7 +154,8 @@ function Dashboard({ user, member }: { user: User; member: Member }) {
         </Panel>}
       </div>
     </main>
-    {selectedVisit && <VisitDialog key={selected} visit={selectedVisit} user={user} desk={desk} staff={staff} occupancy={occupancy} close={() => select("")} />}
+    {selectedVisit && <VisitDialog key={selected} visit={selectedVisit} user={user} desk={desk} staff={staff} occupancy={occupancy} close={() => select("")}
+      openStaff={manager ? () => { select(""); go("Staff"); } : undefined} />}
     {newMode && <NewVisitDialog mode={newMode} settings={settings} occupancy={occupancy} user={user} close={() => setNewMode(undefined)} />}
   </div>;
 }
@@ -184,13 +189,23 @@ function useAction() {
   return { busy, go, feedback: <>{error && <p role="alert" className="error">{error}</p>}{message && <p role="status" className="notice">{message}</p>}</> };
 }
 
-function VisitDialog({ visit, desk, user, staff, occupancy, close }: {
-  visit: Visit; desk: boolean; user: User; staff: StaffAccess[]; occupancy: Partial<Record<EmergencyBay, string>>; close: () => void;
+function VisitDialog({ visit, desk, user, staff, occupancy, close, openStaff }: {
+  visit: Visit; desk: boolean; user: User; staff: StaffAccess[]; occupancy: Partial<Record<EmergencyBay, string>>; close: () => void; openStaff?: () => void;
 }) {
   const action = useAction();
   const [claimCode, setClaimCode] = useState("");
   const [cancel, setCancel] = useState(false);
   const [reschedule, setReschedule] = useState(false);
+  const [assignmentChoice, setAssignmentChoice] = useState<string | null>(null);
+  const technicians = staff.filter(({ enabled, role }) => enabled && role === "technician");
+  const assignedStaff = staff.find((person) => visit.technicianEmail
+    ? person.email === visit.technicianEmail : Boolean(visit.technicianUid) && person.uid === visit.technicianUid);
+  const currentAssignment = visit.technicianEmail ?? assignedStaff?.email ?? (visit.technicianUid ? "_unavailable" : "");
+  const technicianChoice = assignmentChoice ?? currentAssignment;
+  const unavailableAssignment = currentAssignment && !technicians.some((person) => person.email === currentAssignment);
+  const canSaveAssignment = !action.busy && technicianChoice !== currentAssignment
+    && (!technicianChoice || technicians.some((person) => person.email === technicianChoice));
+  useEffect(() => { setAssignmentChoice(null); }, [currentAssignment]);
   const next = nextStages[visit.stage].filter((stage) => stage !== "cancelled" && (desk || !["checked-in", "collected"].includes(stage)));
   const operate = <T,>(op: string, body: object, confirmed?: string) => action.go(
     () => send<T>(user, op, { visitId: visit.id, ...body }), confirmed,
@@ -199,6 +214,23 @@ function VisitDialog({ visit, desk, user, staff, occupancy, close }: {
     <div className="visit-summary"><span className="stage-chip">{stageLabel[visit.stage]}</span><p>{visit.registration} · {visit.serviceName}</p>
       {visit.startAt && <p>Appointment {visitWhen(visit.startAt)}</p>}{visit.pickupAt && <p>Estimated pickup {visitWhen(visit.pickupAt)}</p>}</div>
     {action.feedback}
+    {desk && !isClosed(visit.stage) && <section><h3>Assignment</h3>
+      {!!(technicians.length || currentAssignment) && <form className="form compact" onSubmit={(event) => {
+        event.preventDefault();
+        if (canSaveAssignment) void operate("staff-details", { technicianEmail: technicianChoice || null }, "Assignment saved.");
+      }}>
+        <label>Technician<select name="technician" value={technicianChoice} onChange={(event) => setAssignmentChoice(event.target.value)}>
+          <option value="">Unassigned</option>
+          {unavailableAssignment && <option value={currentAssignment} disabled>{assignedStaff?.name ?? "Previous technician"} (unavailable)</option>}
+          {technicians.map((person) => <option key={person.email} value={person.email}>{person.name}{person.uid ? "" : " (invited)"}</option>)}
+        </select></label>
+        <button className="button primary" disabled={!canSaveAssignment}>Save assignment</button>
+      </form>}
+      {!technicians.length && <div className="actions">
+        <p>{openStaff ? "Add a technician in Staff to assign this job." : "Ask the workshop owner to add a technician."}</p>
+        {openStaff && <button className="button" type="button" onClick={openStaff}>Open Staff</button>}
+      </div>}
+    </section>}
     {!!next.length && <section><h3>Update stage</h3><div className="actions">{next.map((stage) => <button className="button primary" disabled={action.busy} key={stage}
       onClick={() => void operate("staff-stage", { stage }, "Stage saved.")}>{stage === "checked-in" ? "Check in vehicle" : "Mark " + stageLabel[stage].toLowerCase()}</button>)}</div></section>}
     {desk && visit.stage === "booked" && <section><h3>Manage appointment</h3><div className="actions">
@@ -218,13 +250,11 @@ function VisitDialog({ visit, desk, user, staff, occupancy, close }: {
         if (result) setClaimCode(result.code);
       }}>Issue claim code</button>}
     </div>{claimCode && <p className="notice" role="status">One-time claim code <strong>{claimCode}</strong> · Valid for 24 hours</p>}</section>}
-    {desk && !isClosed(visit.stage) && <section><h3>Technician and pickup</h3><form className="form" onSubmit={(event) => {
+    {desk && !isClosed(visit.stage) && <section><h3>Pickup and staff notes</h3><form className="form" onSubmit={(event) => {
       event.preventDefault();
       const data = new FormData(event.currentTarget), pickup = String(data.get("pickup") ?? "");
-      void operate("staff-details", { technicianEmail: data.get("technician"), pickupAt: pickup ? parseLocalDateInput(pickup) : null, note: data.get("note") }, "Job details saved.");
-    }}><div className="form-row"><label>Technician<select name="technician" defaultValue={staff.find(({ uid }) => uid === visit.technicianUid)?.email ?? ""}>
-      <option value="">Unassigned</option>{staff.filter(({ enabled, role, uid }) => enabled && role === "technician" && uid).map((person) => <option key={person.email} value={person.email}>{person.name}</option>)}
-    </select></label><label>Estimated pickup (IST)<input type="datetime-local" name="pickup" defaultValue={visit.pickupAt ? localDateInput(visit.pickupAt) : ""} /></label></div>
+      void operate("staff-details", { pickupAt: pickup ? parseLocalDateInput(pickup) : null, note: data.get("note") }, "Job details saved.");
+    }}><label>Estimated pickup (IST)<input type="datetime-local" name="pickup" defaultValue={visit.pickupAt ? localDateInput(visit.pickupAt) : ""} /></label>
       <label>Staff notes<textarea name="note" defaultValue={visit.note} maxLength={1600} rows={2} /></label><button className="button primary" disabled={action.busy}>Save job details</button>
     </form></section>}
     {!desk && visit.note && <p>{visit.note}</p>}

@@ -43,7 +43,7 @@ export type VisitView = {
 export type Visit = VisitView & {
   customerId: string | null; customerName: string; phone: string; serviceId: string;
   durationMinutes: number; regularBay: RegularBay | null; emergencyBay: EmergencyBay | null;
-  technicianUid: string | null; note: string; source: "app" | "staff" | "walk-in";
+  technicianUid: string | null; technicianEmail?: string | null; note: string; source: "app" | "staff" | "walk-in";
 };
 export type AlertType = "confirmed" | "rescheduled" | "cancelled" | "ready";
 export type AlertStatus = "queued" | "sending" | "sent" | "delivered" | "read" | "failed" | "unknown" | "skipped";

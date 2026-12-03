@@ -37,7 +37,7 @@ export async function staff(actor: Actor): Promise<StaffAccess & { uid: string }
   const email = actor.email.toLowerCase();
   const value = record<StaffAccess>(await accessRef(email).get());
   if (!value?.enabled || value.uid && value.uid !== actor.uid) return fail(403, "Workshop access is required.");
-  return { ...value, uid: actor.uid };
+  return { ...value, email, uid: actor.uid };
 }
 export function staffDesk(value: StaffAccess) {
   if (value.role === "technician") fail(403, "Reception or owner access is required.");

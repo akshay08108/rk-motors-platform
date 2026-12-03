@@ -125,7 +125,9 @@ export async function changeStage(id: string, input: Record<string, unknown>, ac
   return db.runTransaction(async (tx) => {
     const [snapshot, board] = await tx.getAll(visitRef(id), emergencyRef);
     const visit = record<Visit>(snapshot);
-    if (!visit || (actor.role === "technician" && visit.technicianUid !== actor.uid)) return fail(404, "Job not found.");
+    if (!visit || (actor.role === "technician" && visit.technicianUid !== actor.uid && visit.technicianEmail !== actor.email)) {
+      return fail(404, "Job not found.");
+    }
     if (visit.stage === stage) return { id, stage };
     if (!nextStages[visit.stage].includes(stage)) return fail(409, "This job has changed. Refresh and select the next available stage.");
     const updated: Visit = { ...visit, stage, updatedAt: now, timeline: [...visit.timeline, { stage, at: now }] };
@@ -142,16 +144,19 @@ export async function changeStage(id: string, input: Record<string, unknown>, ac
 
 export async function jobDetails(id: string, input: Record<string, unknown>) {
   const now = Date.now(), event = randomUUID();
-  const pickupAt = input.pickupAt == null ? null : timestamp(input.pickupAt, "estimated pickup");
-  const note = str(input.note ?? "", "staff notes", 1600, 0);
+  const assignTechnician = Object.hasOwn(input, "technicianEmail");
+  const pickup = Object.hasOwn(input, "pickupAt")
+    ? { pickupAt: input.pickupAt == null ? null : timestamp(input.pickupAt, "estimated pickup") } : {};
+  const notes = Object.hasOwn(input, "note") ? { note: str(input.note ?? "", "staff notes", 1600, 0) } : {};
   const technicianEmail = input.technicianEmail ? emailAddress(input.technicianEmail) : null;
   return db.runTransaction(async (tx) => {
     const [snapshot, technician] = await tx.getAll(visitRef(id), ...(technicianEmail ? [accessRef(technicianEmail)] : []));
     const visit = record<Visit>(snapshot);
     if (!visit || isClosed(visit.stage)) return fail(404, "Active job not found.");
     const assigned = technician && record<StaffAccess>(technician);
-    if (technicianEmail && (!assigned?.uid || assigned.role !== "technician" || !assigned.enabled)) return fail(422, "Choose a technician who has signed in and has active access.");
-    saveVisit(tx, { ...visit, technicianUid: assigned?.uid ?? null, pickupAt, note, updatedAt: now }, "job-details", event);
+    if (technicianEmail && (assigned?.role !== "technician" || !assigned.enabled)) return fail(422, "Choose a technician with active access.");
+    const assignment = assignTechnician ? { technicianEmail, technicianUid: assigned?.uid ?? null } : {};
+    saveVisit(tx, { ...visit, ...assignment, ...pickup, ...notes, updatedAt: now }, "job-details", event);
     return { id };
   });
 }

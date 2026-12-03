@@ -33,7 +33,9 @@ service cloud.firestore {
       }
     }
     match /visits/{id} {
-      allow read: if desk() || (enabledStaff() && staffRecord().role == 'technician' && resource.data.technicianUid == request.auth.uid);
+      allow read: if desk() || (enabledStaff() && staffRecord().role == 'technician'
+        && (resource.data.get('technicianUid', null) == request.auth.uid
+          || resource.data.get('technicianEmail', '') == request.auth.token.email.lower()));
       match /events/{event} {
         allow read: if desk();
       }
