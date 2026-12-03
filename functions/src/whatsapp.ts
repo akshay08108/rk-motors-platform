@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { defineSecret, defineString } from "firebase-functions/params";
+import { defineString } from "firebase-functions/params";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onRequest } from "firebase-functions/v2/https";
@@ -7,9 +7,6 @@ import { visitWhen } from "../../shared/calendar";
 import type { AlertType } from "../../shared/domain";
 import { contactRef, db, digest, fail, profileRef } from "./storage";
 
-const accessToken = defineSecret("WHATSAPP_ACCESS_TOKEN");
-const appSecret = defineSecret("WHATSAPP_APP_SECRET");
-const verifyToken = defineSecret("WHATSAPP_VERIFY_TOKEN");
 const phoneNumberId = defineString("WHATSAPP_PHONE_NUMBER_ID", { default: "" });
 const graphVersion = defineString("WHATSAPP_GRAPH_VERSION", { default: "v27.0" });
 const region = "asia-south1";
@@ -22,7 +19,8 @@ function deliveryRef(id: string) { return db.doc("whatsappDelivery/" + digest(id
 
 async function send(id: string) {
   const sender = phoneNumberId.value();
-  if (!sender) return;
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+  if (!sender || !accessToken) return;
   const ref = alertRef(id);
   const job = await db.runTransaction(async (tx) => {
     const item = await tx.get(ref);
@@ -51,7 +49,7 @@ async function send(id: string) {
   try {
     const response = await fetch("https://graph.facebook.com/" + graphVersion.value() + "/" + sender + "/messages", {
       method: "POST", signal: AbortSignal.timeout(10_000),
-      headers: { Authorization: "Bearer " + accessToken.value(), "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
       body: JSON.stringify({
         messaging_product: "whatsapp", to: job.phone.replace(/^\+/, ""), type: "template", template: {
           name: templates[job.type], language: { code: "en" },
@@ -84,10 +82,10 @@ export async function retryAlert(id: string) {
   });
   return { queued: true };
 }
-export const sendWhatsApp = onDocumentWritten({ document: "notifications/{id}", region, secrets: [accessToken] }, async (event) => {
+export const sendWhatsApp = onDocumentWritten({ document: "notifications/{id}", region, secrets: ["WHATSAPP_ACCESS_TOKEN"] }, async (event) => {
   if (event.data?.after.get("status") === "queued" && event.data.before.get("status") !== "queued") await send(event.params.id);
 });
-export const reconcileWhatsApp = onSchedule({ schedule: "every 5 minutes", region, secrets: [accessToken] }, async () => {
+export const reconcileWhatsApp = onSchedule({ schedule: "every 5 minutes", region, secrets: ["WHATSAPP_ACCESS_TOKEN"] }, async () => {
   if (!phoneNumberId.value()) return;
   const pending = await db.collection("notifications").where("status", "==", "queued").limit(25).get();
   await Promise.all(pending.docs.map((item) => send(item.id)));
@@ -127,16 +125,19 @@ async function stopMessages(phone: string) {
 type Webhook = { entry?: { changes?: { value?: {
   statuses?: { id: string; status: string }[]; messages?: { from: string; text?: { body: string } }[];
 } }[] }[] };
-export const whatsappWebhook = onRequest({ region, secrets: [appSecret, verifyToken] }, async (request, response) => {
+export const whatsappWebhook = onRequest({ region, secrets: ["WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN"] }, async (request, response) => {
+  const appSecret = process.env.WHATSAPP_APP_SECRET;
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (!appSecret || !verifyToken) { response.sendStatus(503); return; }
   if (request.method === "GET") {
-    if (request.query["hub.mode"] === "subscribe" && request.query["hub.verify_token"] === verifyToken.value()
+    if (request.query["hub.mode"] === "subscribe" && request.query["hub.verify_token"] === verifyToken
       && typeof request.query["hub.challenge"] === "string") response.status(200).send(request.query["hub.challenge"]);
     else response.sendStatus(403);
     return;
   }
   if (request.method !== "POST") { response.sendStatus(405); return; }
   const signature = request.get("x-hub-signature-256")?.match(/^sha256=([a-f\d]{64})$/i)?.[1];
-  const expected = createHmac("sha256", appSecret.value()).update(request.rawBody).digest();
+  const expected = createHmac("sha256", appSecret).update(request.rawBody).digest();
   if (!signature || !timingSafeEqual(Buffer.from(signature, "hex"), expected)) { response.sendStatus(403); return; }
   const payload = request.body as Webhook;
   for (const entry of payload.entry ?? []) for (const change of entry.changes ?? []) {
