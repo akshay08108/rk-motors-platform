@@ -1,0 +1,26 @@
+{
+  "name": "@rk/mobile",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "expo": "~56.0.24",
+    "expo-dev-client": "~56.0.28",
+    "expo-build-properties": "~56.0.27",
+    "expo-status-bar": "~56.0.4",
+    "react": "19.2.3",
+    "react-native": "0.85.3",
+    "react-native-safe-area-context": "^5.7.0",
+    "@react-native-firebase/app": "27.2.0",
+    "@react-native-firebase/auth": "27.2.0",
+    "@react-native-firebase/firestore": "27.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "typescript": "~5.9.3"
+  }
+}

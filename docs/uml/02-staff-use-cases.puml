@@ -1,0 +1,51 @@
+@startuml
+left to right direction
+title RK Motors Workshop | Staff use cases
+skinparam backgroundColor #FBFCFB
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+skinparam ArrowColor #366454
+skinparam actorBorderColor #075642
+skinparam actorFontColor #122E24
+skinparam usecaseBackgroundColor #E8F5EE
+skinparam usecaseBorderColor #43836A
+skinparam packageBorderColor #84AC9C
+skinparam packageFontColor #123A2D
+actor "Owner" as owner
+actor "Reception" as reception
+actor "Technician" as tech
+rectangle "Workshop web dashboard" {
+  usecase "Configure hours, closures,\nservices and eligible bays" as setup
+  usecase "Manage staff access" as access
+  usecase "View calendar and\nworkshop job board" as board
+  usecase "Create or reschedule\na regular appointment" as schedule
+  usecase "Cancel an appointment" as cancel
+  usecase "Check in a booking\nor create a walk-in" as checkin
+  usecase "Issue a walk-in claim code" as code
+  usecase "Assign and release\nan emergency bay" as urgent
+  usecase "Assign a technician\nand set pickup estimate" as assign
+  usecase "See assigned jobs and\nupdate repair stage" as update
+  usecase "Record vehicle collection" as collect
+  usecase "Review WhatsApp delivery\nand retry a confirmed failure" as messages
+}
+owner -- setup
+owner -- access
+owner -- board
+owner -- urgent
+owner -- messages
+reception -- board
+reception -- schedule
+reception -- cancel
+reception -- checkin
+reception -- code
+reception -- urgent
+reception -- assign
+reception -- collect
+reception -- messages
+tech -- update
+owner -- update
+code ..> checkin : <<extend>>
+legend bottom
+  Five regular bays serve scheduled work. Only staff assign the three emergency bays.
+endlegend
+@enduml

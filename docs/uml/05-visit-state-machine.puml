@@ -1,0 +1,42 @@
+@startuml
+!pragma layout smetana
+skinparam backgroundColor #FBFCFB
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+skinparam stateBackgroundColor #E8F5EE
+skinparam stateBorderColor #43836A
+skinparam ArrowColor #366454
+title RK Motors | Visit state machine
+state "Appointment confirmed" as Booked
+state "Checked in" as CheckedIn
+state Inspection
+state "In progress" as InProgress
+state "Waiting for parts" as WaitingParts
+state "On hold" as Hold
+state "Quality check" as Quality
+state "Ready for pickup" as Ready
+state Collected
+state Cancelled
+[*] --> Booked : Regular bay reserved
+[*] --> CheckedIn : Reception creates walk-in
+Booked --> Booked : Reception reschedules
+Booked --> CheckedIn : Vehicle arrives
+Booked --> Cancelled : Customer confirms before cutoff or staff cancels
+CheckedIn --> Inspection
+Inspection --> InProgress
+Inspection --> Hold
+InProgress --> WaitingParts
+WaitingParts --> InProgress : Parts received
+InProgress --> Hold
+Hold --> InProgress : Work resumes
+InProgress --> Quality
+Quality --> InProgress : Rework needed
+Quality --> Ready : Quality check passed
+Ready --> Collected : Reception records handover
+Cancelled --> [*]
+Collected --> [*]
+note right of Cancelled
+  Confirmation releases the slot.
+  No transition back to a confirmed visit.
+end note
+@enduml

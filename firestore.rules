@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function signedInWithGoogle() {
+      return signedIn() && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function staffRecord() {
+      return get(/databases/$(db)/documents/staffAccess/$(request.auth.token.email.lower())).data;
+    }
+    function enabledStaff() {
+      return signedInWithGoogle() && staffRecord().enabled == true
+        && staffRecord().get('uid', request.auth.uid) == request.auth.uid;
+    }
+    function desk() {
+      return enabledStaff() && staffRecord().role in ['owner', 'reception'];
+    }
+    function customer(uid) {
+      return signedIn() && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'phone';
+    }
+    function blockedCustomer(uid) {
+      return exists(/databases/$(db)/documents/customerAccounts/$(uid))
+        && get(/databases/$(db)/documents/customerAccounts/$(uid)).data.get('deleted', false) == true;
+    }
+    match /customerAccounts/{uid} {
+      allow get: if customer(uid) && !blockedCustomer(uid);
+      match /visits/{visit} {
+        allow read: if customer(uid) && !blockedCustomer(uid);
+      }
+    }
+    match /visits/{id} {
+      allow read: if desk() || (enabledStaff() && staffRecord().role == 'technician' && resource.data.technicianUid == request.auth.uid);
+      match /events/{event} {
+        allow read: if desk();
+      }
+    }
+    match /staffAccess/{email} {
+      allow read: if desk() || (enabledStaff() && request.auth.token.email.lower() == email);
+    }
+    match /workshop/{id} {
+      allow read: if desk();
+    }
+    match /calendar/{day} {
+      allow read: if desk();
+    }
+    match /notifications/{id} {
+      allow read: if desk();
+    }
+  }
+}

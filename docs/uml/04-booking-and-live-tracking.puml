@@ -1,0 +1,50 @@
+@startuml
+skinparam backgroundColor #FBFCFB
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+hide footbox
+skinparam ArrowColor #366454
+skinparam sequenceParticipantBackgroundColor #DDF1E5
+skinparam sequenceParticipantBorderColor #43836A
+skinparam sequenceLifeLineBorderColor #ADC8BC
+skinparam sequenceGroupBorderColor #84AC9C
+skinparam sequenceGroupBackgroundColor #F2F8F3
+title RK Motors | Booking and live tracking sequence
+actor Customer as C
+participant "Mobile app" as App
+participant "Firebase SMS" as Auth
+participant "Workshop API" as API
+database Firestore as DB
+actor "Reception / Technician" as Staff
+participant "WhatsApp worker" as Worker
+participant "WhatsApp Cloud API" as WA
+C -> App : Choose a service and date
+App -> API : Request hourly availability
+API -> DB : Read schedule and compatible regular bays
+DB --> API : Existing bay reservations
+API --> App : Eligible start times
+C -> App : Pick a slot and verify phone
+App -> Auth : Complete SMS verification
+Auth --> App : Authenticated customer
+App -> API : Confirm booking with idempotency key
+API -> DB : Recheck the bay inside a transaction
+alt Slot still available
+  DB --> API : Bay reservation and visit committed
+  API --> App : Booking reference and appointment time
+  App -> DB : Subscribe to this customer's visit
+else Another booking won the slot
+  API --> App : Conflict and refreshed availability
+end
+== Workshop updates for a confirmed visit ==
+Staff -> API : Check in or save the next stage
+API -> DB : Update visit and customer view in one transaction
+DB --> App : Publish saved progress to the live listener
+App --> C : Show stage, pickup estimate and last update
+opt Eligible alert and active WhatsApp opt-in
+  DB -> Worker : Notify that an alert was queued
+  Worker -> DB : Claim the alert once
+  Worker -> WA : Send approved template
+  WA --> Worker : Report delivery by signed webhook
+  Worker -> DB : Record delivery status
+end
+@enduml

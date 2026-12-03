@@ -1,0 +1,28 @@
+{
+  "name": "rk-motors-platform",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/staff",
+    "apps/mobile",
+    "functions"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w @rk/functions && npm run build -w @rk/staff",
+    "typecheck": "tsc --noEmit && npm run typecheck -w @rk/mobile",
+    "test": "node --import tsx --test test/*.test.ts",
+    "dev:staff": "npm run dev -w @rk/staff",
+    "dev:mobile": "npm run start -w @rk/mobile"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.14.7"
+  }
+}

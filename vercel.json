@@ -1,0 +1,7 @@
+{
+  "framework": "vite",
+  "installCommand": "npm ci --workspace @rk/staff --include-workspace-root",
+  "buildCommand": "npm run build -w @rk/staff",
+  "outputDirectory": "apps/staff/dist",
+  "rewrites": [{ "source": "/workshop", "destination": "/index.html" }, { "source": "/privacy", "destination": "/index.html" }, { "source": "/delete-account", "destination": "/index.html" }]
+}

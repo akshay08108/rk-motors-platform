@@ -1,0 +1,16 @@
+node_modules/
+dist/
+lib/
+.expo/
+.vercel/
+.firebase/
+*.log
+.env*
+!.env.example
+apps/mobile/ios/
+apps/mobile/android/
+apps/mobile/GoogleService-Info.plist
+apps/mobile/google-services.json
+.DS_Store
+.vercel
+.secret.local

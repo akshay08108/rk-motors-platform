@@ -1,0 +1,47 @@
+@startuml
+left to right direction
+title RK Motors Service | Customer use cases
+skinparam backgroundColor #FBFCFB
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+skinparam ArrowColor #366454
+skinparam actorBorderColor #075642
+skinparam actorFontColor #122E24
+skinparam usecaseBackgroundColor #E8F5EE
+skinparam usecaseBorderColor #43836A
+skinparam packageBorderColor #84AC9C
+skinparam packageFontColor #123A2D
+actor Customer as customer
+actor "Firebase SMS" as sms
+actor "WhatsApp Cloud API" as wa
+rectangle "Customer app for Android and iPhone" {
+  usecase "Browse services and\nhourly availability" as browse
+  usecase "Confirm an appointment" as book
+  usecase "Require verified\nmobile account" as otp
+  usecase "Open My Visits and\nsee repair updates" as track
+  usecase "Claim a walk-in visit" as claim
+  usecase "Cancel an appointment" as cancel
+  usecase "Confirm irreversible\ncancellation" as confirm
+  usecase "Manage WhatsApp consent" as consent
+  usecase "Receive booking and\npickup alerts" as notify
+  usecase "Delete customer account" as erase
+}
+customer -- browse
+customer -- book
+customer -- track
+customer -- claim
+customer -- cancel
+customer -- consent
+customer -- notify
+customer -- erase
+book ..> otp : <<include>>
+track ..> otp : <<include>>
+claim ..> track : <<extend>>
+cancel ..> confirm : <<include>>
+otp -- sms
+notify -right- wa
+legend bottom
+  A verified session can be reused. Cancellation requires confirmation at least 24 hours before arrival.
+  WhatsApp alerts require active opt-in.
+endlegend
+@enduml

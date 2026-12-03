@@ -1,0 +1,89 @@
+@startuml
+!pragma layout smetana
+skinparam backgroundColor #FBFCFB
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+skinparam ArrowColor #366454
+skinparam classBackgroundColor #F0F7F2
+skinparam classBorderColor #43836A
+skinparam classFontColor #122E24
+skinparam packageBorderColor #84AC9C
+hide empty methods
+hide circle
+title RK Motors | UML domain model
+class Workshop {
+  timeZone
+  workingHours
+  closureDates
+}
+class StaffMember {
+  uid
+  role: owner | reception | technician
+}
+class Service {
+  name
+  durationMinutes
+  enabled
+}
+class Bay {
+  id
+  type: regular | emergency
+  enabled
+}
+class CustomerAccount {
+  uid
+  verifiedPhone
+  whatsAppOptIn
+}
+class Visit {
+  id
+  reference
+  vehicle
+  appointmentStart
+  stage
+  estimatedPickup
+  updatedAt
+}
+class BayReservation {
+  startsAt
+  endsAt
+  releasedAt
+}
+class CustomerVisitView <<read model>> {
+  reference
+  vehicle
+  publicStage
+  appointmentStart
+  estimatedPickup
+  updatedAt
+}
+class WalkInClaim {
+  expiresAt
+  usedAt
+}
+class VisitEvent {
+  type
+  happenedAt
+}
+class WhatsAppNotification <<outbox>> {
+  eventId
+  deliveryStatus
+}
+Workshop "1" o-- "8" Bay
+Workshop "1" o-- "0..*" Service
+Workshop "1" o-- "1..*" StaffMember
+Service "0..*" -- "0..*" Bay : eligible regular bays
+CustomerAccount "0..1" -- "0..*" Visit : verified owner
+StaffMember "0..1" -- "0..*" Visit : technician assigned
+Service "1" -- "0..*" Visit
+Visit "1" *-- "0..*" BayReservation
+Bay "1" -- "0..*" BayReservation
+Visit "1" *-- "0..1" WalkInClaim
+Visit "1" *-- "0..*" VisitEvent
+Visit "1" --> "0..1" CustomerVisitView : publishes
+VisitEvent "1" --> "0..1" WhatsAppNotification : queues
+note right of Bay
+  Five regular and three emergency.
+  Overlapping active reservations are disallowed.
+end note
+@enduml
