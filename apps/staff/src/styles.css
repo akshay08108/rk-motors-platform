@@ -10,3 +10,4 @@
 @media(max-width:520px){.public-cards,.form-row{grid-template-columns:1fr}.public-top .quiet-link{font-size:.83rem}.public-content{width:calc(100% - 1.4rem)}.visit-row>svg:first-child{display:none}.visit-row .stage-chip{white-space:normal;text-align:right}.public-footer{align-items:flex-start;gap:.4rem;flex-direction:column}}
 .public-copy h1{font-size:clamp(3rem,5.1vw,5.1rem);text-wrap:balance}
 .public-copy .availability-note{margin-top:.75rem;color:#c4dbcf}
+.public-copy .availability-note a{color:inherit;text-underline-offset:3px}

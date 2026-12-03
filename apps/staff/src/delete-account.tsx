@@ -1,8 +1,9 @@
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from "firebase/auth";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../../../shared/client";
-import { auth, connected, send } from "./firebase";
+import { connected, customerFirebase, send } from "./firebase";
 export default function DeleteAccount() {
+  const { auth } = customerFirebase();
   const [step, setStep] = useState<ConfirmationResult>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
