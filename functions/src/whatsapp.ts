@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { defineString } from "firebase-functions/params";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onRequest } from "firebase-functions/v2/https";
@@ -7,8 +6,6 @@ import { visitWhen } from "../../shared/calendar";
 import type { AlertType } from "../../shared/domain";
 import { contactRef, db, digest, fail, profileRef } from "./storage";
 
-const phoneNumberId = defineString("WHATSAPP_PHONE_NUMBER_ID", { default: "" });
-const graphVersion = defineString("WHATSAPP_GRAPH_VERSION", { default: "v27.0" });
 const region = "asia-south1";
 const templates: Record<AlertType, string> = {
   confirmed: "rk_booking_confirmation", rescheduled: "rk_booking_rescheduled", cancelled: "rk_booking_cancelled", ready: "rk_pickup_ready",
@@ -18,7 +15,7 @@ const alertRef = (id: string) => db.doc("notifications/" + id);
 function deliveryRef(id: string) { return db.doc("whatsappDelivery/" + digest(id)); }
 
 async function send(id: string) {
-  const sender = phoneNumberId.value();
+  const sender = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
   if (!sender || !accessToken) return;
   const ref = alertRef(id);
@@ -47,7 +44,8 @@ async function send(id: string) {
   const params = [job.reference, ...(job.type !== "ready" && job.startAt !== null ? [visitWhen(job.startAt)] : [])];
   let messageId: string | undefined, status: "unknown" | "failed" = "unknown";
   try {
-    const response = await fetch("https://graph.facebook.com/" + graphVersion.value() + "/" + sender + "/messages", {
+    const graphVersion = process.env.WHATSAPP_GRAPH_VERSION || "v27.0";
+    const response = await fetch("https://graph.facebook.com/" + graphVersion + "/" + sender + "/messages", {
       method: "POST", signal: AbortSignal.timeout(10_000),
       headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -86,7 +84,7 @@ export const sendWhatsApp = onDocumentWritten({ document: "notifications/{id}", 
   if (event.data?.after.get("status") === "queued" && event.data.before.get("status") !== "queued") await send(event.params.id);
 });
 export const reconcileWhatsApp = onSchedule({ schedule: "every 5 minutes", region, secrets: ["WHATSAPP_ACCESS_TOKEN"] }, async () => {
-  if (!phoneNumberId.value()) return;
+  if (!process.env.WHATSAPP_PHONE_NUMBER_ID) return;
   const pending = await db.collection("notifications").where("status", "==", "queued").limit(25).get();
   await Promise.all(pending.docs.map((item) => send(item.id)));
   const stalled = await db.collection("notifications").where("status", "==", "sending").limit(25).get();
